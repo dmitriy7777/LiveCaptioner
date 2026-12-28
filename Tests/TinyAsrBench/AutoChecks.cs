@@ -10,11 +10,13 @@ internal static class AutoChecks
         var samples = JsonSerializer.Deserialize<Sample[]>(File.ReadAllText(manifest),
             new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
         var folder = Path.GetDirectoryName(manifest)!;
-        using (var shortSession = new TinyAsrAutoSession(root))
+        var delivered = new List<TinyAsrUpdate>();
+        using (var shortSession = new TinyAsrAutoSession(root, onUpdate: delivered.Add))
         {
             var pcm = LanguageChecks.Read(Path.Combine(folder, samples.First(x => x.Language == "en").File)).Take(35200).ToArray();
             var events = shortSession.Push(pcm).ToList(); // One larger packet; stop before the normal detection deadline.
             events.AddRange(shortSession.Finish());
+            if (!events.SequenceEqual(delivered)) throw new Exception("Streaming delivery lost, duplicated or reordered events.");
             if (!events.Any(x => x.Kind == "commit" && x.Text.Length > 0)) throw new Exception("Short final phrase was lost.");
             if (shortSession.Finish().Count != 0) throw new Exception("Repeated Finish duplicated output.");
             Console.WriteLine("PASS: short buffered phrase flushed at Stop, large input packet and repeated Finish.");

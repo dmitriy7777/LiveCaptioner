@@ -8,19 +8,26 @@ public sealed class TinyAsrAutoSession : IDisposable
     private const int VadInterval = Rate * 4 / 10;
     private const int PreRoll = Rate * 4 / 10;
     private const int MaximumSegment = Rate * 20;
+    private const int FirstProbe = Rate * 12 / 10;
+    private const int StandardDetection = Rate * 24 / 10;
+    private const float EarlyConfidence = 0.75f;
     private readonly TinyLidDetector _detector;
     private readonly TinyAsrSession _recognizer;
+    private readonly Action<TinyAsrUpdate>? _onUpdate;
     private readonly List<float> _pending = new();
     private readonly List<float> _vadWindow = new();
     private int _sinceVad;
     private int _segmentSamples;
-    private int _nextDetection = Rate * 24 / 10;
+    private int _nextDetection = FirstProbe;
+    private string? _earlyLanguage;
     private bool _hadSpeech;
     private bool _active;
     private bool _finished;
 
-    public TinyAsrAutoSession(string root, int threads = 2, int beam = 1, bool lowCpu = true)
+    public TinyAsrAutoSession(string root, int threads = 2, int beam = 1, bool lowCpu = true,
+        Action<TinyAsrUpdate>? onUpdate = null)
     {
+        _onUpdate = onUpdate;
         _detector = new TinyLidDetector(root, threads);
         try { _recognizer = TinyAsrSession.LoadForAuto(root, threads, beam, lowCpu); }
         catch { _detector.Dispose(); throw; }
@@ -38,7 +45,7 @@ public sealed class TinyAsrAutoSession : IDisposable
             if (_vadWindow.Count > Rate) _vadWindow.RemoveRange(0, _vadWindow.Count - Rate);
             if (_active)
             {
-                updates.AddRange(_recognizer.Push(block));
+                Emit(updates, _recognizer.Push(block));
                 _segmentSamples += block.Length;
                 if (_recognizer.UtteranceEnded)
                 {
@@ -80,9 +87,23 @@ public sealed class TinyAsrAutoSession : IDisposable
         var detected = _detector.Detect(_pending.ToArray());
         if (detected == null)
         {
+            _earlyLanguage = null;
+            _nextDetection = Math.Min(StandardDetection, _pending.Count + VadInterval);
             if (_pending.Count > Rate * 8)
                 throw new InvalidOperationException("Auto could not identify speech. Select en, ru or uk explicitly.");
             return;
+        }
+        if (!force && _pending.Count < StandardDetection)
+        {
+            // An early decision needs two confident probes separated by fresh audio.
+            // Uncertain/contradictory openings retain the original 2.4s / 0.65 policy.
+            var confirmed = detected.Confidence >= EarlyConfidence && _earlyLanguage == detected.Language;
+            _earlyLanguage = detected.Confidence >= EarlyConfidence ? detected.Language : null;
+            if (!confirmed)
+            {
+                _nextDetection = Math.Min(StandardDetection, _pending.Count + VadInterval);
+                return;
+            }
         }
         // Closely related languages can be ambiguous after just a word or two. Collect more before choosing.
         if (!force && detected.Confidence < 0.65f)
@@ -91,22 +112,23 @@ public sealed class TinyAsrAutoSession : IDisposable
             return;
         }
         _recognizer.Restart(detected.Language);
-        updates.Add(new("language", detected.Language, detected.Confidence));
+        Emit(updates, [new("language", detected.Language, detected.Confidence)]);
         _segmentSamples = _pending.Count;
         // Replay EVERY buffered sample into ASR after identification. It has not been decoded previously.
         for (var offset = 0; offset < _pending.Count; offset += BlockSize)
-            updates.AddRange(_recognizer.Push(_pending.GetRange(offset, Math.Min(BlockSize, _pending.Count - offset)).ToArray()));
+            Emit(updates, _recognizer.Push(_pending.GetRange(offset, Math.Min(BlockSize, _pending.Count - offset)).ToArray()));
         _pending.Clear();
         _active = true;
     }
 
     private void EndUtterance(List<TinyAsrUpdate> updates, bool carrySilence)
     {
-        if (_active) updates.AddRange(_recognizer.Finish());
+        if (_active) Emit(updates, _recognizer.Finish());
         _active = false;
         _hadSpeech = false;
         _segmentSamples = 0;
-        _nextDetection = Rate * 24 / 10;
+        _nextDetection = FirstProbe;
+        _earlyLanguage = null;
         _sinceVad = 0;
         _pending.Clear();
         // Never replay already decoded speech at a forced/end-of-turn boundary.
@@ -119,6 +141,17 @@ public sealed class TinyAsrAutoSession : IDisposable
         if (_vadWindow.Count > PreRoll) _vadWindow.RemoveRange(0, _vadWindow.Count - PreRoll);
         _pending.Clear();
         _pending.AddRange(_vadWindow);
+    }
+
+    private void Emit(List<TinyAsrUpdate> updates, IEnumerable<TinyAsrUpdate> ready)
+    {
+        foreach (var update in ready)
+        {
+            updates.Add(update);
+            // Deliver partial text immediately, including while replaying the identification buffer.
+            // Waiting until the entire replay finishes adds avoidable latency without improving accuracy.
+            _onUpdate?.Invoke(update);
+        }
     }
 
     public IReadOnlyList<TinyAsrUpdate> Finish()

@@ -96,6 +96,8 @@ TinyASR is an additional offline engine; Vosk, Whisper, Windows Speech and OpenA
 
 The detected language and confidence appear in the TinyASR panel. Short/uncertain openings wait for more audio; first text therefore takes a few seconds. Very short phrases and closely related Russian/Ukrainian words can still be misidentified. See [automatic language detection, measurements and limitations](Docs/TinyASR-auto-language.md).
 
+Auto now delivers ready partial captions during buffered replay and can start after two matching confident language probes. A matched before/after test reduced average first-text delay by about 13%, with identical final text on 30 recordings. See [latency comparison and quality checks](Docs/TinyASR-latency.md).
+
 Recommended on the source laptop: `Fast - lower CPU`, `2` CPU threads, `Windows system audio`. Microphone capture is also wired to the same 16 kHz mono pipeline. Balanced uses a wider beam for final text and costs more CPU. Recognition runs on a dedicated worker; audio callbacks and the WPF interface do not perform inference. The queue is limited to six seconds of audio and reports an error instead of silently dropping audio or accumulating unlimited delay. Stop drains queued audio, finalizes the last sentence and releases the model.
 
 Install/recreate the local runtime and model from the project directory:

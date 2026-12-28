@@ -2,6 +2,8 @@
 
 Implemented and validated on the source Windows laptop on 2026-12-28.
 
+Latency was subsequently reduced without changing model/decoder presets. The matched before/after measurements and expanded quality check are in [TinyASR latency](TinyASR-latency.md); the initial nine-clip and 3.73-second figures below describe the original auto integration.
+
 Select `TinyASR local - EN / RU / UK` and language `auto`. TinyLID identifies English, Russian or Ukrainian locally; the app creates an utterance recognizer with the identified language. All existing explicit-language modes and other engines remain available. Newly created preferences default to Auto/Fast/two threads. Existing manual preferences are not silently migrated; Auto is enabled and saved on the source computer following its UI test.
 
 ## Runtime and installation
@@ -18,8 +20,8 @@ The model is copied into build/publish output when installed. Missing TinyLID bl
 ## Streaming behavior
 
 - Language candidates are restricted to `en,ru,uk`. Silero VAD excludes silence from identification. Silence does not select an arbitrary language or emit captions.
-- At the start of an utterance the app buffers audio, normally attempting identification after about 2.4 seconds of buffered input. If confidence is below 0.65, it collects more input, up to about six seconds before choosing the best candidate. A short finished phrase is handled at its endpoint/Stop instead of discarded for not reaching the normal detection deadline.
-- Buffered opening audio is then fed into ASR. Identification does not consume the beginning without transcribing it. A single loaded ASR model is reused while native per-language sessions change.
+- At the start of an utterance the app buffers audio, probing from about 1.2 seconds. Before 2.4 seconds it requires two consecutive matching results with confidence at least 0.75, separated by 0.4 seconds of new input. Otherwise the original 2.4-second / 0.65 policy remains; uncertain input collects more audio up to about six seconds. A short finished phrase is handled at its endpoint/Stop instead of discarded for not reaching the normal detection deadline.
+- Buffered opening audio is then fed into ASR. Ready partial words are delivered immediately during replay, rather than held until the whole buffer has been processed. Identification does not consume the beginning without transcribing it. A single loaded ASR model is reused while native per-language sessions change.
 - A new utterance is identified after an ASR end-of-turn indication or a VAD pause. Long uninterrupted input is also split for re-identification after about 20 seconds. Already decoded speech is not used as pre-roll at these forced boundaries.
 - The TinyASR panel displays the detected language and confidence, including an indication for short/uncertain phrases. Detection does not change the Language ComboBox, so the saved preference stays `auto`.
 - Existing worker ownership, six-second capture-queue limit and finalization at Stop are retained. Pending identification audio is bounded; speech that cannot be identified does not grow an unlimited buffer.

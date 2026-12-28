@@ -57,7 +57,8 @@ public sealed class TinyAsrRecognitionService : IDisposable
     {
         try
         {
-            using var automatic = language == "auto" ? new TinyAsrAutoSession(root, threads, beam, lowCpu) : null;
+            using var automatic = language == "auto"
+                ? new TinyAsrAutoSession(root, threads, beam, lowCpu, onUpdate: PublishUpdate) : null;
             using var session = automatic == null ? new TinyAsrSession(root, language, threads, beam, lowCpu) : null;
             _shutdown.Token.ThrowIfCancellationRequested();
             Volatile.Write(ref _accepting, 1);
@@ -71,11 +72,13 @@ public sealed class TinyAsrRecognitionService : IDisposable
                     var samples = new float[pcm.Length / 2];
                     for (var i = 0; i < samples.Length; i++)
                         samples[i] = (short)(pcm[2 * i] | pcm[2 * i + 1] << 8) / 32768f;
-                    Publish(automatic?.Push(samples) ?? session!.Push(samples));
+                    if (automatic != null) automatic.Push(samples); // Callback emits during buffered replay, exactly once.
+                    else Publish(session!.Push(samples));
                 }
             }
             _shutdown.Token.ThrowIfCancellationRequested();
-            Publish(automatic?.Finish() ?? session!.Finish());
+            if (automatic != null) automatic.Finish();
+            else Publish(session!.Finish());
         }
         catch (OperationCanceledException)
         {
@@ -94,8 +97,10 @@ public sealed class TinyAsrRecognitionService : IDisposable
 
     private void Publish(IReadOnlyList<TinyAsrUpdate> updates)
     {
-        foreach (var update in updates) TextReceived?.Invoke(this, update);
+        foreach (var update in updates) PublishUpdate(update);
     }
+
+    private void PublishUpdate(TinyAsrUpdate update) => TextReceived?.Invoke(this, update);
 
     public void Dispose()
     {

@@ -15,7 +15,7 @@ internal static class LanguageChecks
         foreach (var sample in samples)
         {
             var pcm = Read(Path.Combine(Path.GetDirectoryName(manifest)!, sample.File));
-            foreach (var seconds in new[] { 2.4, 4.0, 30.0 })
+            foreach (var seconds in new[] { 0.8, 1.2, 1.6, 2.0, 2.4, 4.0, 30.0 })
             {
                 var clip = pcm.Take((int)(seconds * 16000)).ToArray();
                 var watch = Stopwatch.StartNew();

@@ -2,7 +2,19 @@
 
 Use this file to quickly restore project context in another Codex/agent session.
 
-## Latest update — automatic TinyASR language detection (2026-12-28)
+## Latest update — lower Auto caption latency (2026-12-28)
+
+- User requested faster subtitle appearance without noticeable quality loss. Added immediate per-update delivery from `TinyAsrAutoSession` during buffered replay; `TinyAsrRecognitionService` consumes the callback once and does not publish the returned batch a second time. Manual recognition still uses the existing batch publication path.
+- Added early language probes from 1.2 s. Before the normal 2.4 s boundary, two consecutive matching scores >=0.75 with 0.4 s of fresh audio are required. Otherwise the existing 2.4 s / 0.65 and uncertainty wait remain. Early evidence resets between utterances; no assumption that the previous language continues.
+- Models/native runtime/beam/lowCpu/audio/finalization are unchanged. No new UI setting or model download.
+- Captured matched baseline before product edits (revision `a157926`), then tested final variant: live first text EN 3.695→3.358 s, RU 3.151→2.886 s, UK 2.359→1.791 s; mean 3.068→2.678 s (~12.7% improvement), CPU ~9.4% in both runs. Timings exclude model load and include silence inside each clip.
+- Expanded FLEURS corpus to 10 validation rows/language: 30 clips, 288.92 s, 528 tokens. All 30 final transcripts AND language-event sequences matched baseline exactly. Both had 72 word errors (13.64% WER), one wrong initial language and two wrong-language events. This does not establish quality on all future recordings.
+- Short Stop/large-packet/repeated-Finish check now verifies callback events equal collected events with no loss/reordering/duplication; 49.14 s continuous-input check passed. Debug/Release builds: 0 warnings/errors. Real WPF + WASAPI English caption display also checked.
+- Added `Tests/TinyAsrBench/LatencyChecks.cs` and `--latency-audit` / `--latency-live` result labels; raw JSON/audio stay under ignored `Tests/Artifacts`. Expanded `--lid` diagnostic prefixes to 0.8/1.2/1.6/2.0/2.4/4.0/full.
+- Full measurements, limitations and reproduction: `Docs/TinyASR-latency.md`. User settings remain Auto/Fast/2 threads. Test window was subsequently closed and capture stopped; no recording remains active.
+- Save this context and continue the authorized GitHub `main` delivery, excluding models, binaries, raw test audio and generated artifacts.
+
+## Previous update — automatic TinyASR language detection (2026-12-28)
 
 - User requested automatic English/Russian/Ukrainian identification to avoid manual switching. Implemented `auto` using the existing native library's TinyLID C API, plus the pinned/checksummed `tinylid.bin.gz` model. `Tools/Setup-TinyAsr.ps1` now installs it; `.csproj` copies the installed `.bin` into output. Models/binaries/test recordings remain ignored.
 - New `TinyLidDetector` binds load/VAD/detect/thread/free functions. It restricts candidates to `en,ru,uk`, extracts speech using Silero VAD and returns no language for silence. No Python/cloud provider.
