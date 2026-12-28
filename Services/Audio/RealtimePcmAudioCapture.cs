@@ -12,6 +12,7 @@ public sealed class RealtimePcmAudioCapture : IDisposable
     private WaveInEvent? _microphoneCapture;
     private WasapiLoopbackCapture? _systemCapture;
     private PcmMonoConverter? _converter;
+    private volatile bool _isDisposed;
 
     public event EventHandler<byte[]>? PcmAvailable;
     public event EventHandler<double>? AudioLevelChanged;
@@ -24,6 +25,7 @@ public sealed class RealtimePcmAudioCapture : IDisposable
 
     public void Start()
     {
+        _isDisposed = false;
         if (_useSystemAudio)
         {
             StartSystemAudio();
@@ -35,6 +37,7 @@ public sealed class RealtimePcmAudioCapture : IDisposable
 
     public void Dispose()
     {
+        _isDisposed = true;
         if (_microphoneCapture != null)
         {
             _microphoneCapture.DataAvailable -= OnMicrophoneDataAvailable;
@@ -83,7 +86,7 @@ public sealed class RealtimePcmAudioCapture : IDisposable
 
     private void OnMicrophoneDataAvailable(object? sender, WaveInEventArgs e)
     {
-        if (_converter == null || e.BytesRecorded <= 0)
+        if (_isDisposed || _converter == null || e.BytesRecorded <= 0)
         {
             return;
         }
@@ -98,7 +101,7 @@ public sealed class RealtimePcmAudioCapture : IDisposable
 
     private void OnSystemDataAvailable(object? sender, WaveInEventArgs e)
     {
-        if (_converter == null || _systemCapture == null || e.BytesRecorded <= 0)
+        if (_isDisposed || _converter == null || _systemCapture == null || e.BytesRecorded <= 0)
         {
             return;
         }

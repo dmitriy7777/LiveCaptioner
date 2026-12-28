@@ -15,7 +15,9 @@ public sealed class OpenAIRealtimeTranscriptionService : IDisposable
     private CancellationTokenSource? _cancellation;
     private Task? _receiveTask;
     private Task? _commitTask;
+    private TimeSpan _commitInterval = TimeSpan.FromMilliseconds(1000);
     private int _pendingAudioBytes;
+    private volatile bool _isDisposed;
 
     public bool HasApiKey => !string.IsNullOrWhiteSpace(GetApiKey());
 
@@ -24,7 +26,7 @@ public sealed class OpenAIRealtimeTranscriptionService : IDisposable
     public event EventHandler<string>? StatusReceived;
     public event EventHandler<string>? ErrorReceived;
 
-    public async Task StartAsync(string language, CancellationToken cancellationToken)
+    public async Task StartAsync(OpenAIRealtimeOptions options, CancellationToken cancellationToken)
     {
         var apiKey = GetApiKey();
         if (string.IsNullOrWhiteSpace(apiKey))
@@ -38,7 +40,8 @@ public sealed class OpenAIRealtimeTranscriptionService : IDisposable
 
         AppLogger.Info("Connecting to OpenAI Realtime transcription.");
         await _webSocket.ConnectAsync(RealtimeUri, _cancellation.Token);
-        await SendSessionUpdateAsync(language, _cancellation.Token);
+        _commitInterval = options.CommitInterval;
+        await SendSessionUpdateAsync(options, _cancellation.Token);
         _receiveTask = Task.Run(() => ReceiveLoopAsync(_cancellation.Token));
         _commitTask = Task.Run(() => CommitLoopAsync(_cancellation.Token));
         StatusReceived?.Invoke(this, "OpenAI realtime transcription connected.");
@@ -46,47 +49,68 @@ public sealed class OpenAIRealtimeTranscriptionService : IDisposable
 
     public async Task SendAudioAsync(byte[] pcmBytes, CancellationToken cancellationToken)
     {
-        if (pcmBytes.Length == 0 || _webSocket?.State != WebSocketState.Open)
+        if (_isDisposed || pcmBytes.Length == 0 || _webSocket?.State != WebSocketState.Open)
         {
             return;
         }
 
-        var json = JsonSerializer.Serialize(new
+        try
         {
-            type = "input_audio_buffer.append",
-            audio = Convert.ToBase64String(pcmBytes)
-        });
-        await SendJsonAsync(json, cancellationToken);
-        Interlocked.Add(ref _pendingAudioBytes, pcmBytes.Length);
+            var json = JsonSerializer.Serialize(new
+            {
+                type = "input_audio_buffer.append",
+                audio = Convert.ToBase64String(pcmBytes)
+            });
+            await SendJsonAsync(json, cancellationToken);
+            Interlocked.Add(ref _pendingAudioBytes, pcmBytes.Length);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        catch (WebSocketException ex)
+        {
+            AppLogger.Warn($"OpenAI realtime send failed: {ex.Message}");
+        }
     }
 
     public void Dispose()
     {
+        if (_isDisposed)
+        {
+            return;
+        }
+
+        _isDisposed = true;
         _cancellation?.Cancel();
         try
         {
-            if (_webSocket?.State == WebSocketState.Open)
-            {
-                _webSocket.CloseAsync(WebSocketCloseStatus.NormalClosure, "Stopping", CancellationToken.None)
-                    .GetAwaiter()
-                    .GetResult();
-            }
+            _webSocket?.Abort();
         }
         catch (Exception ex)
         {
-            AppLogger.Warn($"OpenAI realtime close failed: {ex.Message}");
+            AppLogger.Warn($"OpenAI realtime abort failed: {ex.Message}");
         }
 
         _webSocket?.Dispose();
         _cancellation?.Dispose();
-        _sendLock.Dispose();
     }
 
-    private async Task SendSessionUpdateAsync(string language, CancellationToken cancellationToken)
+    private async Task SendSessionUpdateAsync(OpenAIRealtimeOptions options, CancellationToken cancellationToken)
     {
-        var languageValue = string.Equals(language, "auto", StringComparison.OrdinalIgnoreCase)
-            ? "en"
-            : language;
+        var transcription = string.IsNullOrWhiteSpace(options.LanguageCode)
+            ? new Dictionary<string, object>
+            {
+                ["model"] = "gpt-realtime-whisper"
+            }
+            : new Dictionary<string, object>
+            {
+                ["model"] = "gpt-realtime-whisper",
+                ["language"] = options.LanguageCode
+            };
+
         var json = JsonSerializer.Serialize(new
         {
             type = "session.update",
@@ -94,6 +118,7 @@ public sealed class OpenAIRealtimeTranscriptionService : IDisposable
             {
                 type = "realtime",
                 output_modalities = new[] { "text" },
+                instructions = options.Instructions,
                 audio = new
                 {
                     input = new
@@ -103,11 +128,7 @@ public sealed class OpenAIRealtimeTranscriptionService : IDisposable
                             type = "audio/pcm",
                             rate = RealtimePcmAudioCapture.TargetSampleRate
                         },
-                        transcription = new
-                        {
-                            model = "gpt-realtime-whisper",
-                            language = languageValue
-                        },
+                        transcription,
                         turn_detection = (object?)null
                     }
                 }
@@ -119,47 +140,76 @@ public sealed class OpenAIRealtimeTranscriptionService : IDisposable
 
     private async Task CommitLoopAsync(CancellationToken cancellationToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(1200));
-        while (await timer.WaitForNextTickAsync(cancellationToken))
+        try
         {
-            if (_webSocket?.State != WebSocketState.Open)
+            using var timer = new PeriodicTimer(_commitInterval);
+            while (await timer.WaitForNextTickAsync(cancellationToken))
             {
-                return;
-            }
+                if (_isDisposed || _webSocket?.State != WebSocketState.Open)
+                {
+                    return;
+                }
 
-            var pendingBytes = Interlocked.Exchange(ref _pendingAudioBytes, 0);
-            if (pendingBytes < RealtimePcmAudioCapture.TargetSampleRate)
-            {
-                Interlocked.Add(ref _pendingAudioBytes, pendingBytes);
-                continue;
-            }
+                var pendingBytes = Interlocked.Exchange(ref _pendingAudioBytes, 0);
+                if (pendingBytes < RealtimePcmAudioCapture.TargetSampleRate)
+                {
+                    Interlocked.Add(ref _pendingAudioBytes, pendingBytes);
+                    continue;
+                }
 
-            await SendJsonAsync("{\"type\":\"input_audio_buffer.commit\"}", cancellationToken);
+                await SendJsonAsync("{\"type\":\"input_audio_buffer.commit\"}", cancellationToken);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        catch (WebSocketException ex)
+        {
+            AppLogger.Warn($"OpenAI realtime commit loop stopped: {ex.Message}");
         }
     }
 
     private async Task ReceiveLoopAsync(CancellationToken cancellationToken)
     {
-        var buffer = new byte[64 * 1024];
-        while (!cancellationToken.IsCancellationRequested && _webSocket?.State == WebSocketState.Open)
+        try
         {
-            using var message = new MemoryStream();
-            WebSocketReceiveResult result;
-            do
+            var buffer = new byte[64 * 1024];
+            while (!_isDisposed && !cancellationToken.IsCancellationRequested && _webSocket?.State == WebSocketState.Open)
             {
-                result = await _webSocket.ReceiveAsync(buffer, cancellationToken);
-                if (result.MessageType == WebSocketMessageType.Close)
+                using var message = new MemoryStream();
+                WebSocketReceiveResult result;
+                do
                 {
-                    StatusReceived?.Invoke(this, "OpenAI realtime transcription disconnected.");
-                    return;
+                    result = await _webSocket.ReceiveAsync(buffer, cancellationToken);
+                    if (result.MessageType == WebSocketMessageType.Close)
+                    {
+                        StatusReceived?.Invoke(this, "OpenAI realtime transcription disconnected.");
+                        return;
+                    }
+
+                    message.Write(buffer, 0, result.Count);
                 }
+                while (!result.EndOfMessage);
 
-                message.Write(buffer, 0, result.Count);
+                var json = Encoding.UTF8.GetString(message.ToArray());
+                HandleServerEvent(json);
             }
-            while (!result.EndOfMessage);
-
-            var json = Encoding.UTF8.GetString(message.ToArray());
-            HandleServerEvent(json);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        catch (WebSocketException ex)
+        {
+            if (!_isDisposed)
+            {
+                AppLogger.Warn($"OpenAI realtime receive loop stopped: {ex.Message}");
+            }
         }
     }
 
@@ -204,7 +254,7 @@ public sealed class OpenAIRealtimeTranscriptionService : IDisposable
 
     private async Task SendJsonAsync(string json, CancellationToken cancellationToken)
     {
-        if (_webSocket?.State != WebSocketState.Open)
+        if (_isDisposed || _webSocket?.State != WebSocketState.Open)
         {
             return;
         }

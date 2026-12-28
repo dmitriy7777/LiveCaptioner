@@ -169,7 +169,6 @@
                             <ComboBoxItem Content="Windows Speech Recognition" Tag="windows-speech"/>
                             <ComboBoxItem Content="Vosk local" Tag="vosk-local"/>
                             <ComboBoxItem Content="OpenAI cloud - fast" Tag="openai-cloud"/>
-                            <ComboBoxItem Content="OpenAI diarize - slower" Tag="openai-diarize"/>
                             <ComboBoxItem Content="Sherpa-ONNX local" Tag="sherpa-onnx"/>
                         </ComboBox>
 
@@ -278,7 +277,7 @@
                         </StackPanel>
 
                         <StackPanel x:Name="OpenAISettingsPanel" Margin="0,18,0,0">
-                            <TextBlock Text="OpenAI cloud" Foreground="#7cd4ff" FontSize="12" FontWeight="SemiBold"/>
+                            <TextBlock Text="OpenAI realtime" Foreground="#7cd4ff" FontSize="12" FontWeight="SemiBold"/>
                             <TextBlock x:Name="OpenAIStatusText"
                                        Text="Set OPENAI_API_KEY in the environment."
                                        Foreground="#9aa7bd"
@@ -286,12 +285,34 @@
                                        TextWrapping="Wrap"
                                        Margin="0,8,0,0"/>
 
-                            <TextBlock x:Name="OpenAIChunkLabel" Text="Realtime streaming" Foreground="#9aa7bd" FontSize="11" Margin="0,16,0,5"/>
+                            <TextBlock Text="Language mode" Foreground="#9aa7bd" FontSize="11" Margin="0,16,0,5"/>
+                            <ComboBox x:Name="OpenAILanguageModeComboBox" SelectedIndex="1">
+                                <ComboBoxItem Content="Auto" Tag="auto"/>
+                                <ComboBoxItem Content="English only" Tag="en"/>
+                                <ComboBoxItem Content="Russian only" Tag="ru"/>
+                                <ComboBoxItem Content="Ukrainian only" Tag="uk"/>
+                                <ComboBoxItem Content="English + Russian" Tag="en-ru"/>
+                                <ComboBoxItem Content="English + Ukrainian" Tag="en-uk"/>
+                            </ComboBox>
+
+                            <TextBlock Text="Realtime preset" Foreground="#9aa7bd" FontSize="11" Margin="0,16,0,5"/>
+                            <ComboBox x:Name="OpenAIRealtimePresetComboBox" SelectedIndex="1">
+                                <ComboBoxItem Content="Fast captions" Tag="fast"/>
+                                <ComboBoxItem Content="Balanced" Tag="balanced"/>
+                                <ComboBoxItem Content="More accurate" Tag="accurate"/>
+                            </ComboBox>
+
                             <CheckBox x:Name="OpenAIRealtimeSpeakerSplitCheckBox"
                                       Content="Split speakers locally by voice"
                                       IsChecked="True"
                                       Foreground="#dce5f3"
+                                      Margin="0,14,0,0"/>
+                            <CheckBox x:Name="OpenAIPreserveLanguageCheckBox"
+                                      Content="Ignore text outside selected language mode"
+                                      IsChecked="True"
+                                      Foreground="#dce5f3"
                                       Margin="0,8,0,0"/>
+                            <TextBlock x:Name="OpenAIChunkLabel" Text="Realtime streaming" Foreground="#9aa7bd" FontSize="11" Margin="0,16,0,5"/>
                             <Slider x:Name="OpenAIChunkSecondsSlider" Minimum="6" Maximum="30" Value="15" TickFrequency="1" IsSnapToTickEnabled="True" Visibility="Collapsed"/>
                             <TextBlock Text="{Binding ElementName=OpenAIChunkSecondsSlider, Path=Value, StringFormat={}{0:0} sec.}"
                                        x:Name="OpenAIChunkSecondsValueText"
@@ -304,7 +325,7 @@
                                        Foreground="#9aa7bd"
                                        FontSize="12"
                                        Margin="0,14,0,0"
-                                       Text="Streams audio to gpt-realtime-whisper and treats the result as one Monologue speaker."/>
+                                       Text="Streams audio to gpt-realtime-whisper. Use exact language modes for one language, or mixed modes for bilingual audio."/>
                         </StackPanel>
 
                         <StackPanel x:Name="SherpaSettingsPanel" Margin="0,18,0,0">

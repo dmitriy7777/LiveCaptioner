@@ -168,6 +168,10 @@ public partial class MainWindow : Window
                     EngineComboBox.IsEnabled = false;
                     ModelComboBox.IsEnabled = false;
                     OpenAIChunkSecondsSlider.IsEnabled = false;
+                    OpenAILanguageModeComboBox.IsEnabled = false;
+                    OpenAIRealtimePresetComboBox.IsEnabled = false;
+                    OpenAIPreserveLanguageCheckBox.IsEnabled = false;
+                    OpenAIRealtimeSpeakerSplitCheckBox.IsEnabled = false;
                     ProfileComboBox.IsEnabled = false;
                     StatusText.Text = $"Streaming {_activeAudioSourceName.ToLowerInvariant()} to OpenAI realtime.";
                     AppLogger.Memory("After start");
@@ -207,6 +211,10 @@ public partial class MainWindow : Window
             EngineComboBox.IsEnabled = false;
             ModelComboBox.IsEnabled = false;
             OpenAIChunkSecondsSlider.IsEnabled = false;
+            OpenAILanguageModeComboBox.IsEnabled = false;
+            OpenAIRealtimePresetComboBox.IsEnabled = false;
+            OpenAIPreserveLanguageCheckBox.IsEnabled = false;
+            OpenAIRealtimeSpeakerSplitCheckBox.IsEnabled = false;
             ProfileComboBox.IsEnabled = false;
             StatusText.Text = IsWindowsSpeechEngine(_activeEngineKey)
                 ? "Listening through Windows Speech Recognition."
@@ -442,6 +450,9 @@ public partial class MainWindow : Window
                     SelectComboBoxItemByTag(EngineComboBox, "openai-cloud");
                     AudioSourceComboBox.SelectedIndex = 1;
                     LanguageComboBox.SelectedIndex = 2;
+                    SelectComboBoxItemByTag(OpenAILanguageModeComboBox, "en");
+                    SelectComboBoxItemByTag(OpenAIRealtimePresetComboBox, "balanced");
+                    OpenAIPreserveLanguageCheckBox.IsChecked = true;
                     OpenAIChunkSecondsSlider.Value = 15;
                     VoskPartialResultsCheckBox.IsChecked = true;
                     VoskInterviewVocabularyCheckBox.IsChecked = false;
@@ -519,7 +530,7 @@ public partial class MainWindow : Window
 
     private void OnAudioLevelChanged(object? sender, double level)
     {
-        Dispatcher.Invoke(() =>
+        Dispatcher.BeginInvoke(() =>
         {
             AudioLevelBar.Value = Math.Clamp(level * 3.5, 0, 1);
             AudioStatusText.Text = level > 0.01
@@ -539,7 +550,7 @@ public partial class MainWindow : Window
 
     private void OnWindowsSpeechAudioLevelChanged(object? sender, double level)
     {
-        Dispatcher.Invoke(() =>
+        Dispatcher.BeginInvoke(() =>
         {
             AudioLevelBar.Value = Math.Clamp(level * 3.5, 0, 1);
             AudioStatusText.Text = level > 0.01
@@ -581,7 +592,7 @@ public partial class MainWindow : Window
 
     private void OnVoskAudioLevelChanged(object? sender, double level)
     {
-        Dispatcher.Invoke(() =>
+        Dispatcher.BeginInvoke(() =>
         {
             AudioLevelBar.Value = Math.Clamp(level * 3.5, 0, 1);
             TrackVoskLongSilence(level);
@@ -632,7 +643,7 @@ public partial class MainWindow : Window
         _openAIRealtimeTranscription.FinalTextReceived += OnOpenAIRealtimeFinalTextReceived;
         _openAIRealtimeTranscription.StatusReceived += OnOpenAIRealtimeStatusReceived;
         _openAIRealtimeTranscription.ErrorReceived += OnOpenAIRealtimeErrorReceived;
-        await _openAIRealtimeTranscription.StartAsync(_activeLanguage, _captionCancellation!.Token);
+        await _openAIRealtimeTranscription.StartAsync(CreateOpenAIRealtimeOptions(), _captionCancellation!.Token);
 
         _openAIRealtimeCapture = new RealtimePcmAudioCapture(
             AudioSourceComboBox.SelectedIndex == 1,
@@ -659,7 +670,7 @@ public partial class MainWindow : Window
             {
                 var carriedPartialText = _openAIRealtimePartialText;
                 _currentOpenAIRealtimeSpeaker = speaker;
-                Dispatcher.Invoke(() =>
+                Dispatcher.BeginInvoke(() =>
                 {
                     TrimActiveStreamingPartial();
                     _openAIRealtimePartialText = carriedPartialText;
@@ -682,8 +693,13 @@ public partial class MainWindow : Window
 
     private void OnOpenAIRealtimePartialTextReceived(object? sender, string text)
     {
-        Dispatcher.Invoke(() =>
+        Dispatcher.BeginInvoke(() =>
         {
+            if (!ShouldAcceptOpenAIText(text, finalText: false))
+            {
+                return;
+            }
+
             _openAIRealtimePartialText = AppendCaptionText(_openAIRealtimePartialText, text);
             UpdateStreamingCaptionLine(GetOpenAIRealtimeSpeaker(), _openAIRealtimePartialText, speakerLocked: true);
         });
@@ -691,10 +707,16 @@ public partial class MainWindow : Window
 
     private void OnOpenAIRealtimeFinalTextReceived(object? sender, string text)
     {
-        Dispatcher.Invoke(() =>
+        Dispatcher.BeginInvoke(() =>
         {
+            if (!ShouldAcceptOpenAIText(text, finalText: true))
+            {
+                _openAIRealtimePartialText = "";
+                return;
+            }
+
             _openAIRealtimePartialText = "";
-            CommitStreamingCaptionLine(GetOpenAIRealtimeSpeaker(), text, speakerLocked: true);
+            CommitOpenAIRealtimeCaptionLine(GetOpenAIRealtimeSpeaker(), text);
         });
     }
 
@@ -707,13 +729,13 @@ public partial class MainWindow : Window
 
     private void OnOpenAIRealtimeStatusReceived(object? sender, string text)
     {
-        Dispatcher.Invoke(() => StatusText.Text = text);
+        Dispatcher.BeginInvoke(() => StatusText.Text = text);
     }
 
     private void OnOpenAIRealtimeErrorReceived(object? sender, string text)
     {
         AppLogger.Warn($"OpenAI realtime error: {text}");
-        Dispatcher.Invoke(() => AddSystemLine($"OpenAI realtime error: {text}"));
+        Dispatcher.BeginInvoke(() => AddSystemLine($"OpenAI realtime error: {text}"));
     }
 
     private async Task CaptionLoopAsync(CancellationToken cancellationToken)
@@ -888,7 +910,7 @@ public partial class MainWindow : Window
                 : "OpenAI cloud: OPENAI_API_KEY is not set";
             OpenAIStatusText.Text = IsOpenAIDiarizeEngine(engineKey)
                 ? "Uses gpt-4o-transcribe-diarize. Speaker labels are returned per audio chunk, with higher latency."
-                : "Uses OpenAI realtime transcription for one-speaker low-latency captions. Set OPENAI_API_KEY in the environment.";
+                : "Uses OpenAI realtime transcription. Language mode controls the hint and local filtering.";
             return;
         }
 
@@ -936,11 +958,14 @@ public partial class MainWindow : Window
         SherpaSettingsPanel.Visibility = isSherpa ? Visibility.Visible : Visibility.Collapsed;
         OpenAIChunkLabel.Text = isOpenAIDiarize ? "Audio chunk length, sec." : "Realtime streaming";
         OpenAIRealtimeSpeakerSplitCheckBox.Visibility = isOpenAI && !isOpenAIDiarize ? Visibility.Visible : Visibility.Collapsed;
+        OpenAIPreserveLanguageCheckBox.Visibility = isOpenAI && !isOpenAIDiarize ? Visibility.Visible : Visibility.Collapsed;
+        OpenAILanguageModeComboBox.Visibility = isOpenAI && !isOpenAIDiarize ? Visibility.Visible : Visibility.Collapsed;
+        OpenAIRealtimePresetComboBox.Visibility = isOpenAI && !isOpenAIDiarize ? Visibility.Visible : Visibility.Collapsed;
         OpenAIChunkSecondsSlider.Visibility = isOpenAIDiarize ? Visibility.Visible : Visibility.Collapsed;
         OpenAIChunkSecondsValueText.Visibility = isOpenAIDiarize ? Visibility.Visible : Visibility.Collapsed;
         OpenAIHelpText.Text = isOpenAIDiarize
             ? "Uses gpt-4o-transcribe-diarize for speaker labels. This is slower because it sends audio chunks."
-            : "Streams audio to OpenAI realtime and treats the result as one Monologue speaker.";
+            : "Streams audio to gpt-realtime-whisper. Exact language modes filter other alphabets; mixed modes allow bilingual captions.";
 
         VoskSystemAudioGainLabel.Visibility = isVosk && isSystemAudio ? Visibility.Visible : Visibility.Collapsed;
         VoskSystemAudioGainSlider.Visibility = isVosk && isSystemAudio ? Visibility.Visible : Visibility.Collapsed;
@@ -1021,6 +1046,10 @@ public partial class MainWindow : Window
         EngineComboBox.IsEnabled = true;
         ModelComboBox.IsEnabled = true;
         OpenAIChunkSecondsSlider.IsEnabled = true;
+        OpenAILanguageModeComboBox.IsEnabled = true;
+        OpenAIRealtimePresetComboBox.IsEnabled = true;
+        OpenAIPreserveLanguageCheckBox.IsEnabled = true;
+        OpenAIRealtimeSpeakerSplitCheckBox.IsEnabled = true;
         ProfileComboBox.IsEnabled = true;
         AudioLevelBar.Value = 0;
         UpdateModelStatus();
@@ -1211,6 +1240,108 @@ public partial class MainWindow : Window
         UpdateStreamingCaptionLine(speaker, "", speakerLocked);
         StatusText.Text = "Recognized.";
     }
+
+    private void CommitOpenAIRealtimeCaptionLine(string speaker, string finalText)
+    {
+        var normalizedText = NormalizeSpacing(finalText);
+        if (string.IsNullOrWhiteSpace(normalizedText))
+        {
+            return;
+        }
+
+        _streamingCaptionPrefix = AppendCaptionText(_streamingCaptionPrefix, normalizedText);
+        UpdateStreamingCaptionLine(speaker, "", speakerLocked: true);
+        StatusText.Text = "Recognized.";
+    }
+
+    private OpenAIRealtimeOptions CreateOpenAIRealtimeOptions()
+    {
+        var languageMode = GetOpenAILanguageMode();
+        var languageCode = languageMode is "en" or "ru" or "uk"
+            ? languageMode
+            : "";
+        var commitInterval = GetOpenAIRealtimePreset() switch
+        {
+            "fast" => TimeSpan.FromMilliseconds(700),
+            "accurate" => TimeSpan.FromMilliseconds(1600),
+            _ => TimeSpan.FromMilliseconds(1000)
+        };
+
+        return new OpenAIRealtimeOptions(
+            languageCode,
+            BuildOpenAIRealtimeInstructions(languageMode),
+            commitInterval);
+    }
+
+    private string GetOpenAILanguageMode()
+        => (OpenAILanguageModeComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "en";
+
+    private string GetOpenAIRealtimePreset()
+        => (OpenAIRealtimePresetComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "balanced";
+
+    private static string BuildOpenAIRealtimeInstructions(string languageMode)
+    {
+        var languageText = languageMode switch
+        {
+            "en" => "English only",
+            "ru" => "Russian only",
+            "uk" => "Ukrainian only",
+            "en-ru" => "English and Russian only",
+            "en-uk" => "English and Ukrainian only",
+            _ => "the detected spoken language"
+        };
+
+        return "You are a live caption transcription engine. Transcribe speech verbatim. " +
+               "Never translate. Preserve the original spoken language and alphabet. " +
+               $"Expected language mode: {languageText}. " +
+               "Use natural punctuation and sentence boundaries when they are clear. " +
+               "Do not add commentary, explanations, speaker names, or summaries.";
+    }
+
+    private bool ShouldAcceptOpenAIText(string text, bool finalText)
+    {
+        if (OpenAIPreserveLanguageCheckBox.IsChecked != true)
+        {
+            return true;
+        }
+
+        var languageMode = GetOpenAILanguageMode();
+        if (languageMode == "auto" || languageMode is "en-ru" or "en-uk")
+        {
+            return true;
+        }
+
+        var letters = text.Count(char.IsLetter);
+        if (letters < (finalText ? 2 : 4))
+        {
+            return true;
+        }
+
+        var latin = text.Count(IsLatinLetter);
+        var cyrillic = text.Count(IsCyrillicLetter);
+        var accepted = languageMode switch
+        {
+            "en" => cyrillic == 0 || latin >= cyrillic * 2,
+            "ru" or "uk" => cyrillic > 0 && cyrillic >= latin,
+            _ => true
+        };
+
+        if (!accepted && finalText)
+        {
+            StatusText.Text = $"Ignored text outside {OpenAILanguageModeComboBox.Text}.";
+        }
+
+        return accepted;
+    }
+
+    private static string NormalizeSpacing(string text)
+        => Regex.Replace(text.Trim(), @"\s+", " ");
+
+    private static bool IsLatinLetter(char value)
+        => (value >= 'A' && value <= 'Z') || (value >= 'a' && value <= 'z');
+
+    private static bool IsCyrillicLetter(char value)
+        => value >= '\u0400' && value <= '\u04FF';
 
     private void TrimActiveStreamingPartial()
     {
