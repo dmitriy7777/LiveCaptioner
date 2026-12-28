@@ -2,6 +2,25 @@
 
 Use this file to quickly restore project context in another Codex/agent session.
 
+## Latest update — TinyASR (2026-12-28)
+
+- Delivery: user explicitly requested saving context and pushing this TinyASR update to `https://github.com/dmitriy7777/LiveCaptioner`, branch `main`. Commit source, UI, setup/test scripts, notices and validation documentation only. Never add downloaded models, native/generated binaries, Rust toolchains, test audio, raw benchmark artifacts or logs; `.gitignore` covers their local directories. On another computer, recreate the runtime/models with `Tools/Setup-TinyAsr.ps1`.
+- Final verification: Debug and Release builds succeeded with 0 warnings/errors, the Release executable launched, and expected runtime/model/license files were present in Release output. The completed validation report is retained in `Docs/TinyASR-validation.md`.
+- User requested adding local TinyASR for English, Russian and Ukrainian, preserving existing engines and testing on this computer.
+- Added `TinyASR local - EN / RU / UK` after the existing engine items; the existing default profile/engine is unchanged.
+- Real native C API v10 integration, not a stub: `Services/Speech/TinyAsrSession.cs` owns model/session, UTF-8 interop and incremental events; `TinyAsrRecognitionService.cs` owns the background worker and bounded PCM queue.
+- `Tools/Setup-TinyAsr.ps1` pins upstream `dkaraush/tinyasr` at `39021c5372df3d311c9968583c60331e03ab097b`. Local Windows GNU Rust toolchain is under ignored `Tools/toolchains`; no PATH change or Python. The GNU self-contained linker builds a 64-bit DLL without Visual C++ tools.
+- Runtime: ignored `Tools/tinyasr/tinyasr.dll`. Weights: ignored `Models/TinyASR/en-ru-uk.tzf` and `silero_vad.onnx`. DLL/model/license files copy to build/publish output. Preserve `THIRD_PARTY_NOTICES.md` and upstream license.
+- TinyASR requires an explicit `en`, `ru` or `uk`. Auto is intentionally blocked, not silently mapped to English. One session is not multilingual code-switching. No new diarization claims.
+- Fast = beam 1; Balanced = beam 4; both enable upstream low-CPU mode. Default TinyASR settings: Fast and 2 threads, based on source-laptop measurements.
+- Audio remains local, at 16 kHz mono. Existing realtime capture defaults to 24 kHz for OpenAI; the new optional sample-rate argument preserves that default.
+- Stop drains/finalizes TinyASR off the UI thread before detaching handlers. Error/close paths cancel and let the owner thread free native state. Backlog is limited to six seconds, with an explicit error instead of dropped audio.
+- Native tests: 9 Google FLEURS validation recordings, 88.26 s total; Fast/2 threads RTF 0.342, Balanced/2 threads 0.394. Small-set normalized WER 14.97% / 14.37%, not a general accuracy claim. Real-time replay on one clip/language: first text 0.88–1.46 s, average CPU 8.5–13.7% of four logical processors. Two threads beat one in the compared clips.
+- Service checks cover EN/RU/UK, PCM conversion, partial/final output, Stop without artificial silence, failed model load, unsupported Auto and repeat Stop/start. End-to-end WPF + actual WASAPI loopback playback passed in all three languages.
+- Reproducible fixtures/scripts: `Tests/Get-TinyAsrSamples.ps1`, `Tests/TinyAsrBench`. Raw recordings/results are ignored under `Tests/Artifacts`. Full human-readable report: `Docs/TinyASR-validation.md`.
+- Build via `dotnet build ... -c Release`. If this machine's stale DevExpress NuGet fallback setting fails restore, use `dotnet restore -p:RestoreFallbackFolders=`; do not modify global user NuGet settings.
+- Keep all pre-existing engines. Sherpa remains an independent stub and is not required by TinyASR. Older sections below describe pre-TinyASR behavior and model inventory.
+
 ## Project
 
 Path:

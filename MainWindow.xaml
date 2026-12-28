@@ -170,7 +170,27 @@
                             <ComboBoxItem Content="Vosk local" Tag="vosk-local"/>
                             <ComboBoxItem Content="OpenAI cloud - fast" Tag="openai-cloud"/>
                             <ComboBoxItem Content="Sherpa-ONNX local" Tag="sherpa-onnx"/>
+                            <ComboBoxItem Content="TinyASR local - EN / RU / UK" Tag="tinyasr-local"/>
                         </ComboBox>
+
+                        <StackPanel x:Name="TinyAsrSettingsPanel" Margin="0,18,0,0" Visibility="Collapsed">
+                            <TextBlock Text="TinyASR local" Foreground="#7cd4ff" FontSize="12" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="TinyAsrStatusText" Foreground="#9aa7bd" FontSize="12"
+                                       TextWrapping="Wrap" Margin="0,8,0,0"/>
+                            <TextBlock Text="Recognition mode" Foreground="#9aa7bd" FontSize="11" Margin="0,12,0,5"/>
+                            <ComboBox x:Name="TinyAsrModeComboBox" SelectedIndex="0">
+                                <ComboBoxItem Content="Fast - lower CPU" Tag="fast"/>
+                                <ComboBoxItem Content="Balanced - better final text" Tag="balanced"/>
+                            </ComboBox>
+                            <TextBlock Text="CPU threads" Foreground="#9aa7bd" FontSize="11" Margin="0,12,0,5"/>
+                            <ComboBox x:Name="TinyAsrThreadsComboBox" SelectedIndex="1">
+                                <ComboBoxItem Content="1" Tag="1"/>
+                                <ComboBoxItem Content="2" Tag="2"/>
+                                <ComboBoxItem Content="4" Tag="4"/>
+                            </ComboBox>
+                            <TextBlock Text="Select en, ru or uk above before starting. Audio stays on this computer. Fast mode reduces sentence re-decoding; Balanced uses a wider final beam."
+                                       Foreground="#9aa7bd" FontSize="12" TextWrapping="Wrap" Margin="0,12,0,0"/>
+                        </StackPanel>
 
                         <StackPanel x:Name="VoskSettingsPanel" Margin="0,18,0,0">
                             <TextBlock Text="Vosk local" Foreground="#7cd4ff" FontSize="12" FontWeight="SemiBold"/>

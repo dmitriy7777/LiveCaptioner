@@ -30,11 +30,15 @@ public partial class MainWindow : Window
     private readonly SemaphoreSlim _queueSignal = new(0);
     private IAudioCapture? _audioCapture;
     private RealtimePcmAudioCapture? _openAIRealtimeCapture;
+    private RealtimePcmAudioCapture? _tinyAsrCapture;
+    private TinyAsrRecognitionService? _tinyAsrRecognition;
     private OpenAIRealtimeTranscriptionService? _openAIRealtimeTranscription;
     private WindowsSpeechRecognitionService? _windowsSpeechRecognition;
     private CancellationTokenSource? _captionCancellation;
     private Task? _captionTask;
     private bool _isRunning;
+    private bool _isStarting;
+    private bool _isStoppingTinyAsr;
     private bool _isApplyingProfile;
     private string _activeEngineKey = "openai-cloud";
     private string _activeLanguage = "en";
@@ -74,13 +78,14 @@ public partial class MainWindow : Window
 
     private async void StartButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_isRunning)
+        if (_isRunning || _isStarting || _isStoppingTinyAsr)
         {
             return;
         }
 
         try
         {
+            _isStarting = true;
             AppLogger.Info("Start requested.");
             _activeEngineKey = GetSelectedEngineKey();
             _activeLanguage = GetSelectedLanguage();
@@ -120,6 +125,21 @@ public partial class MainWindow : Window
                 return;
             }
 
+            if (IsTinyAsrEngine(_activeEngineKey))
+            {
+                if (!TinyAsrSession.SupportsLanguage(_activeLanguage))
+                {
+                    StatusText.Text = "TinyASR: select en, ru or uk. Auto language detection is not enabled.";
+                    return;
+                }
+                if (!TinyAsrSession.IsReady(ProjectRoot))
+                {
+                    StatusText.Text = "TinyASR is not installed. Run Tools/Setup-TinyAsr.ps1 and try again.";
+                    UpdateModelStatus();
+                    return;
+                }
+            }
+
             _captionCancellation = new CancellationTokenSource();
             _pendingChunks.Clear();
             _lastCaptionText = "";
@@ -144,6 +164,17 @@ public partial class MainWindow : Window
             if (IsWindowsSpeechEngine(_activeEngineKey))
             {
                 StartWindowsSpeechRecognition();
+            }
+            else if (IsTinyAsrEngine(_activeEngineKey))
+            {
+                StartButton.IsEnabled = false;
+                StopButton.IsEnabled = false;
+                EngineComboBox.IsEnabled = false;
+                LanguageComboBox.IsEnabled = false;
+                AudioSourceComboBox.IsEnabled = false;
+                ProfileComboBox.IsEnabled = false;
+                StatusText.Text = "Loading TinyASR model...";
+                await StartTinyAsrRecognitionAsync();
             }
             else if (IsVoskEngine(_activeEngineKey))
             {
@@ -216,10 +247,14 @@ public partial class MainWindow : Window
             OpenAIPreserveLanguageCheckBox.IsEnabled = false;
             OpenAIRealtimeSpeakerSplitCheckBox.IsEnabled = false;
             ProfileComboBox.IsEnabled = false;
+            TinyAsrModeComboBox.IsEnabled = false;
+            TinyAsrThreadsComboBox.IsEnabled = false;
             StatusText.Text = IsWindowsSpeechEngine(_activeEngineKey)
                 ? "Listening through Windows Speech Recognition."
                 : IsVoskEngine(_activeEngineKey)
                 ? $"Listening to {_activeAudioSourceName.ToLowerInvariant()}."
+                : IsTinyAsrEngine(_activeEngineKey)
+                ? $"TinyASR {_activeLanguage}: listening to {_activeAudioSourceName.ToLowerInvariant()} locally."
                 : IsOpenAIEngine(_activeEngineKey)
                 ? $"Listening to {_activeAudioSourceName.ToLowerInvariant()} and sending chunks to OpenAI."
                 : IsSherpaEngine(_activeEngineKey)
@@ -230,19 +265,45 @@ public partial class MainWindow : Window
             AppLogger.Memory("After start");
             AppLogger.Info("Start completed.");
         }
+        catch (OperationCanceledException) when (IsTinyAsrEngine(_activeEngineKey))
+        {
+            StopListening();
+        }
         catch (Exception ex)
         {
             AppLogger.Error("Start failed.", ex);
             StopListening();
             MessageBox.Show(ex.Message, "LiveCaptioner", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
+        finally
+        {
+            _isStarting = false;
+        }
     }
 
-    private void StopButton_Click(object sender, RoutedEventArgs e)
+    private async void StopButton_Click(object sender, RoutedEventArgs e)
     {
+        if (_isStoppingTinyAsr) return;
         AppLogger.Info("Stop requested.");
+        if (_tinyAsrRecognition != null)
+        {
+            _isStoppingTinyAsr = true;
+            StopButton.IsEnabled = false;
+            StatusText.Text = "Finishing TinyASR final text...";
+            _tinyAsrCapture?.Dispose();
+            _tinyAsrCapture = null;
+            try
+            {
+                await _tinyAsrRecognition.StopAsync();
+                // Process all posted final-text updates before detaching the service.
+                await Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.Background);
+            }
+            finally { _isStoppingTinyAsr = false; }
+        }
         StopListening();
-        StatusText.Text = "Stopped. Loaded Vosk models are kept in memory for a faster next Start.";
+        StatusText.Text = IsTinyAsrEngine(_activeEngineKey)
+            ? "TinyASR stopped. Final text is ready; the model has been released from memory."
+            : "Stopped. Loaded Vosk models are kept in memory for a faster next Start.";
         AppLogger.Memory("After stop");
     }
 
@@ -369,7 +430,8 @@ public partial class MainWindow : Window
         _recognitionPrompt = "";
         UpdateSettingsVisibility();
         UpdateModelStatus();
-        StatusText.Text = $"Engine changed: {EngineComboBox.Text}";
+        var engineName = (EngineComboBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? newEngineKey;
+        StatusText.Text = $"Engine changed: {engineName}";
     }
 
     private void LanguageComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -588,6 +650,53 @@ public partial class MainWindow : Window
         AppLogger.Info($"Starting Vosk: language={_activeLanguage}, audioSource={audioSource}, partial={options.EnablePartialResults}, vocabulary={options.UseInterviewVocabulary}, gain={options.SystemAudioGain:0.00}, noiseGate={options.SystemAudioNoiseGate}.");
         await Task.Run(() => _voskSpeechRecognition.Start(_activeLanguage, audioSource, options));
         AppLogger.Info("Vosk recognition started.");
+    }
+
+    private async Task StartTinyAsrRecognitionAsync()
+    {
+        var fast = (TinyAsrModeComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() != "balanced";
+        var threads = int.Parse((TinyAsrThreadsComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "2");
+        var service = new TinyAsrRecognitionService();
+        _tinyAsrRecognition = service;
+        service.TextReceived += OnTinyAsrTextReceived;
+        service.ErrorReceived += OnTinyAsrErrorReceived;
+        await service.StartAsync(ProjectRoot, _activeLanguage, threads, fast ? 1 : 4, lowCpu: true);
+        // Closing the window during model loading must not start a new capture afterwards.
+        if (_tinyAsrRecognition != service) throw new OperationCanceledException("TinyASR startup was cancelled.");
+        _tinyAsrCapture = new RealtimePcmAudioCapture(AudioSourceComboBox.SelectedIndex == 1, 1.0, TinyAsrSession.SampleRate);
+        _tinyAsrCapture.PcmAvailable += OnTinyAsrPcmAvailable;
+        _tinyAsrCapture.AudioLevelChanged += OnAudioLevelChanged;
+        _tinyAsrCapture.Start();
+        AppLogger.Info($"TinyASR started: language={_activeLanguage}, threads={threads}, beam={(fast ? 1 : 4)}, lowCpu=true, source={_activeAudioSourceName}.");
+    }
+
+    private void OnTinyAsrPcmAvailable(object? sender, byte[] pcm) => _tinyAsrRecognition?.AddPcm(pcm);
+
+    private void OnTinyAsrTextReceived(object? sender, TinyAsrUpdate update)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (!ReferenceEquals(sender, _tinyAsrRecognition)) return;
+            if (update.Kind == "commit")
+            {
+                _streamingCaptionPrefix = AppendCaptionText(_streamingCaptionPrefix, update.Text);
+                UpdateStreamingCaptionLine("Monologue", "", speakerLocked: true);
+                StatusText.Text = $"TinyASR {_activeLanguage}: recognized locally.";
+            }
+            else
+                UpdateStreamingCaptionLine("Monologue", update.Text, speakerLocked: true);
+        });
+    }
+
+    private void OnTinyAsrErrorReceived(object? sender, string message)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (!ReferenceEquals(sender, _tinyAsrRecognition)) return;
+            AppLogger.Warn("TinyASR: " + message);
+            StopListening();
+            StatusText.Text = "TinyASR: " + message;
+        });
     }
 
     private void OnVoskAudioLevelChanged(object? sender, double level)
@@ -877,6 +986,18 @@ public partial class MainWindow : Window
         }
 
         var engineKey = GetSelectedEngineKey();
+        if (IsTinyAsrEngine(engineKey))
+        {
+            var ready = TinyAsrSession.IsReady(ProjectRoot);
+            var language = GetSelectedLanguage();
+            ModelStatusText.Text = ready ? "TinyASR local: English / Russian / Ukrainian model ready" : "TinyASR: setup required";
+            TinyAsrStatusText.Text = !ready
+                ? "Run Tools/Setup-TinyAsr.ps1 to build the runtime and install the model."
+                : TinyAsrSession.SupportsLanguage(language)
+                    ? $"Ready: {language}. One EN/RU/UK model, 16 kHz audio, fully offline."
+                    : "Select en, ru or uk. TinyASR requires one explicit language per session.";
+            return;
+        }
         if (IsVoskEngine(engineKey))
         {
             var language = GetSelectedLanguage();
@@ -956,6 +1077,7 @@ public partial class MainWindow : Window
         WindowsSpeechSettingsPanel.Visibility = isWindowsSpeech ? Visibility.Visible : Visibility.Collapsed;
         OpenAISettingsPanel.Visibility = isOpenAI ? Visibility.Visible : Visibility.Collapsed;
         SherpaSettingsPanel.Visibility = isSherpa ? Visibility.Visible : Visibility.Collapsed;
+        TinyAsrSettingsPanel.Visibility = IsTinyAsrEngine(engineKey) ? Visibility.Visible : Visibility.Collapsed;
         OpenAIChunkLabel.Text = isOpenAIDiarize ? "Audio chunk length, sec." : "Realtime streaming";
         OpenAIRealtimeSpeakerSplitCheckBox.Visibility = isOpenAI && !isOpenAIDiarize ? Visibility.Visible : Visibility.Collapsed;
         OpenAIPreserveLanguageCheckBox.Visibility = isOpenAI && !isOpenAIDiarize ? Visibility.Visible : Visibility.Collapsed;
@@ -1002,13 +1124,27 @@ public partial class MainWindow : Window
 
     private void StopListening()
     {
-        if (!_isRunning && _audioCapture == null)
+        if (!_isRunning && _audioCapture == null && _captionCancellation == null && _tinyAsrRecognition == null)
         {
             return;
         }
 
         _captionCancellation?.Cancel();
         AppLogger.Info("Stopping audio/recognition services.");
+        if (_tinyAsrCapture != null)
+        {
+            _tinyAsrCapture.PcmAvailable -= OnTinyAsrPcmAvailable;
+            _tinyAsrCapture.AudioLevelChanged -= OnAudioLevelChanged;
+            _tinyAsrCapture.Dispose();
+            _tinyAsrCapture = null;
+        }
+        if (_tinyAsrRecognition != null)
+        {
+            _tinyAsrRecognition.TextReceived -= OnTinyAsrTextReceived;
+            _tinyAsrRecognition.ErrorReceived -= OnTinyAsrErrorReceived;
+            _tinyAsrRecognition.Dispose();
+            _tinyAsrRecognition = null;
+        }
         _audioCapture?.Dispose();
         _audioCapture = null;
         if (_openAIRealtimeCapture != null)
@@ -1051,6 +1187,8 @@ public partial class MainWindow : Window
         OpenAIPreserveLanguageCheckBox.IsEnabled = true;
         OpenAIRealtimeSpeakerSplitCheckBox.IsEnabled = true;
         ProfileComboBox.IsEnabled = true;
+        TinyAsrModeComboBox.IsEnabled = true;
+        TinyAsrThreadsComboBox.IsEnabled = true;
         AudioLevelBar.Value = 0;
         UpdateModelStatus();
         AppLogger.Info("Services stopped.");
@@ -1136,8 +1274,11 @@ public partial class MainWindow : Window
     private static bool IsSherpaEngine(string engineKey)
         => engineKey.Equals("sherpa-onnx", StringComparison.OrdinalIgnoreCase);
 
+    private static bool IsTinyAsrEngine(string engineKey)
+        => engineKey.Equals("tinyasr-local", StringComparison.OrdinalIgnoreCase);
+
     private static bool IsStreamingEngine(string engineKey)
-        => IsWindowsSpeechEngine(engineKey) || IsVoskEngine(engineKey);
+        => IsWindowsSpeechEngine(engineKey) || IsVoskEngine(engineKey) || IsTinyAsrEngine(engineKey);
 
     private string GetSelectedModelKey()
     {

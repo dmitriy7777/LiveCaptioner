@@ -6,6 +6,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
+    <PlatformTarget>x64</PlatformTarget>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Tools/tinyasr/**;Tools/toolchains/**;Tests/Artifacts/**;Tests/**/bin/**;Tests/**/obj/**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>
@@ -14,6 +16,17 @@
     <PackageReference Include="Vosk" Version="0.3.38" />
     <PackageReference Include="Whisper.net" Version="1.9.1" />
     <PackageReference Include="Whisper.net.Runtime" Version="1.9.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Remove="Tests/**/*.cs" />
+    <None Remove="Tools/tinyasr/**;Tools/toolchains/**;Tests/Artifacts/**" />
+    <Content Include="Tools/tinyasr/tinyasr.dll" Condition="Exists('Tools/tinyasr/tinyasr.dll')"
+             Link="tinyasr.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Tools/tinyasr/LICENSE.txt" Condition="Exists('Tools/tinyasr/LICENSE.txt')"
+             Link="TinyASR-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Models/TinyASR/en-ru-uk.tzf;Models/TinyASR/silero_vad.onnx" Condition="Exists('Models/TinyASR/en-ru-uk.tzf')"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

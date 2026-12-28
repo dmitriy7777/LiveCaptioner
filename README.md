@@ -82,6 +82,25 @@ The alternate output path is useful when Visual Studio is running and locks norm
 
 ## Recognition Engines
 
+### TinyASR local — English / Russian / Ukrainian
+
+TinyASR is an additional offline engine; Vosk, Whisper, Windows Speech and OpenAI remain available. Select `TinyASR local - EN / RU / UK`, then choose `en`, `ru` or `uk`. The upstream API requires one explicit language per session; `auto` is rejected with a readable message. This integration does not switch languages automatically or add speaker diarization.
+
+Recommended on the source laptop: `Fast - lower CPU`, `2` CPU threads, `Windows system audio`. Microphone capture is also wired to the same 16 kHz mono pipeline. Balanced uses a wider beam for final text and costs more CPU. Recognition runs on a dedicated worker; audio callbacks and the WPF interface do not perform inference. The queue is limited to six seconds of audio and reports an error instead of silently dropping audio or accumulating unlimited delay. Stop drains queued audio, finalizes the last sentence and releases the model.
+
+Install/recreate the local runtime and model from the project directory:
+
+```powershell
+.\Tools\Setup-TinyAsr.ps1
+dotnet build LiveCaptioner.csproj -c Release
+```
+
+Setup pins the upstream source revision, verifies the two downloaded model hashes, builds a Windows x64 DLL using a project-local Rust toolchain and expands the EN/RU/UK model plus Silero VAD into `Models/TinyASR`. No Python or API key is required. Rust is only a build dependency; it is not needed to run an already built application. The DLL and model files are copied into build/publish output. Downloaded sources, toolchains, models, binaries and speech fixtures are ignored by Git. See [third-party notices](THIRD_PARTY_NOTICES.md).
+
+Validated on the source i7-4510U laptop with nine real speech clips and end-to-end Windows system-audio tests in all three languages. See [measurements, limitations and reproduction commands](Docs/TinyASR-validation.md). A small validation set is not evidence of general accuracy or superiority over other engines.
+
+If restore on this machine complains about an obsolete DevExpress fallback folder, run `dotnet restore -p:RestoreFallbackFolders=` once, then build normally. This overrides the stale machine setting without editing global NuGet configuration.
+
 ### Vosk local
 
 Current preferred mode.

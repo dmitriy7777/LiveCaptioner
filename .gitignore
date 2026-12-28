@@ -382,3 +382,8 @@ idea/
 *.ggml
 ggml-*.bin
 vosk-model*/
+
+# Downloaded TinyASR sources, native binaries, toolchain and benchmark audio
+/Tools/tinyasr/
+/Tools/toolchains/
+/Tests/Artifacts/

@@ -9,6 +9,7 @@ public sealed class RealtimePcmAudioCapture : IDisposable
 
     private readonly bool _useSystemAudio;
     private readonly double _systemAudioGain;
+    private readonly int _targetSampleRate;
     private WaveInEvent? _microphoneCapture;
     private WasapiLoopbackCapture? _systemCapture;
     private PcmMonoConverter? _converter;
@@ -17,10 +18,11 @@ public sealed class RealtimePcmAudioCapture : IDisposable
     public event EventHandler<byte[]>? PcmAvailable;
     public event EventHandler<double>? AudioLevelChanged;
 
-    public RealtimePcmAudioCapture(bool useSystemAudio, double systemAudioGain = 1.4)
+    public RealtimePcmAudioCapture(bool useSystemAudio, double systemAudioGain = 1.4, int targetSampleRate = TargetSampleRate)
     {
         _useSystemAudio = useSystemAudio;
         _systemAudioGain = systemAudioGain;
+        _targetSampleRate = targetSampleRate;
     }
 
     public void Start()
@@ -62,26 +64,26 @@ public sealed class RealtimePcmAudioCapture : IDisposable
             throw new InvalidOperationException("Microphone was not found. Check the Windows recording device.");
         }
 
-        var format = new WaveFormat(TargetSampleRate, 16, 1);
+        var format = new WaveFormat(_targetSampleRate, 16, 1);
         _microphoneCapture = new WaveInEvent
         {
             DeviceNumber = 0,
             WaveFormat = format,
             BufferMilliseconds = 100
         };
-        _converter = new PcmMonoConverter(format, TargetSampleRate);
+        _converter = new PcmMonoConverter(format, _targetSampleRate);
         _microphoneCapture.DataAvailable += OnMicrophoneDataAvailable;
         _microphoneCapture.StartRecording();
-        AppLogger.Info("OpenAI realtime microphone capture started.");
+        AppLogger.Info($"Realtime microphone capture started: {_targetSampleRate} Hz.");
     }
 
     private void StartSystemAudio()
     {
         _systemCapture = new WasapiLoopbackCapture();
-        _converter = new PcmMonoConverter(_systemCapture.WaveFormat, TargetSampleRate, _systemAudioGain);
+        _converter = new PcmMonoConverter(_systemCapture.WaveFormat, _targetSampleRate, _systemAudioGain);
         _systemCapture.DataAvailable += OnSystemDataAvailable;
         _systemCapture.StartRecording();
-        AppLogger.Info($"OpenAI realtime system audio capture started. Source format={_systemCapture.WaveFormat}, target={TargetSampleRate} Hz mono PCM16.");
+        AppLogger.Info($"Realtime system audio capture started. Source format={_systemCapture.WaveFormat}, target={_targetSampleRate} Hz mono PCM16.");
     }
 
     private void OnMicrophoneDataAvailable(object? sender, WaveInEventArgs e)
