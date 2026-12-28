@@ -33,6 +33,7 @@ public partial class MainWindow : Window
     private RealtimePcmAudioCapture? _openAIRealtimeCapture;
     private RealtimePcmAudioCapture? _tinyAsrCapture;
     private TinyAsrRecognitionService? _tinyAsrRecognition;
+    private string _tinyAsrDetectedLanguage = "";
     private OpenAIRealtimeTranscriptionService? _openAIRealtimeTranscription;
     private WindowsSpeechRecognitionService? _windowsSpeechRecognition;
     private CancellationTokenSource? _captionCancellation;
@@ -133,14 +134,20 @@ public partial class MainWindow : Window
 
             if (IsTinyAsrEngine(_activeEngineKey))
             {
-                if (!TinyAsrSession.SupportsLanguage(_activeLanguage))
+                if (_activeLanguage != "auto" && !TinyAsrSession.SupportsLanguage(_activeLanguage))
                 {
-                    StatusText.Text = "TinyASR: select en, ru or uk. Auto language detection is not enabled.";
+                    StatusText.Text = "TinyASR: select auto, en, ru or uk.";
                     return;
                 }
                 if (!TinyAsrSession.IsReady(ProjectRoot))
                 {
                     StatusText.Text = "TinyASR is not installed. Run Tools/Setup-TinyAsr.ps1 and try again.";
+                    UpdateModelStatus();
+                    return;
+                }
+                if (_activeLanguage == "auto" && !TinyLidDetector.IsReady(ProjectRoot))
+                {
+                    StatusText.Text = "Auto detection needs the TinyLID model. Run Tools/Setup-TinyAsr.ps1.";
                     UpdateModelStatus();
                     return;
                 }
@@ -530,7 +537,7 @@ public partial class MainWindow : Window
                     VoskSpeakerVectorThresholdSlider.Value = 0.64;
                     VoskSpeakerPauseSlider.Value = 4.0;
                     VoskSentenceFormattingCheckBox.IsChecked = true;
-                    ProfileHintText.Text = "Local video captions: TinyASR, system audio. Select English, Russian or Ukrainian.";
+                    ProfileHintText.Text = "Local video captions: TinyASR, system audio. Auto detects English, Russian and Ukrainian.";
                     break;
             }
         }
@@ -660,6 +667,7 @@ public partial class MainWindow : Window
 
     private async Task StartTinyAsrRecognitionAsync()
     {
+        _tinyAsrDetectedLanguage = "";
         var fast = (TinyAsrModeComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() != "balanced";
         var threads = int.Parse((TinyAsrThreadsComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "2");
         var service = new TinyAsrRecognitionService();
@@ -683,11 +691,22 @@ public partial class MainWindow : Window
         Dispatcher.BeginInvoke(() =>
         {
             if (!ReferenceEquals(sender, _tinyAsrRecognition)) return;
+            if (update.Kind == "language")
+            {
+                _tinyAsrDetectedLanguage = update.Text;
+                var name = update.Text switch { "en" => "English", "ru" => "Russian", "uk" => "Ukrainian", _ => update.Text };
+                TinyAsrStatusText.Text = $"Auto: {name} ({update.Text}), confidence {update.Confidence:P0}."
+                    + (update.Confidence < 0.65f ? " Short/uncertain phrase." : "");
+                StatusText.Text = $"TinyASR detected {name}.";
+                AppLogger.Info($"TinyASR detected language={update.Text}, confidence={update.Confidence:0.000}.");
+                return;
+            }
             if (update.Kind == "commit")
             {
                 _streamingCaptionPrefix = AppendCaptionText(_streamingCaptionPrefix, update.Text);
                 UpdateStreamingCaptionLine("Monologue", "", speakerLocked: true);
-                StatusText.Text = $"TinyASR {_activeLanguage}: recognized locally.";
+                var language = _activeLanguage == "auto" ? $"auto/{_tinyAsrDetectedLanguage}" : _activeLanguage;
+                StatusText.Text = $"TinyASR {language}: recognized locally.";
             }
             else
                 UpdateStreamingCaptionLine("Monologue", update.Text, speakerLocked: true);
@@ -994,14 +1013,16 @@ public partial class MainWindow : Window
         var engineKey = GetSelectedEngineKey();
         if (IsTinyAsrEngine(engineKey))
         {
-            var ready = TinyAsrSession.IsReady(ProjectRoot);
             var language = GetSelectedLanguage();
+            var ready = TinyAsrSession.IsReady(ProjectRoot) && (language != "auto" || TinyLidDetector.IsReady(ProjectRoot));
             ModelStatusText.Text = ready ? "TinyASR local: English / Russian / Ukrainian model ready" : "TinyASR: setup required";
             TinyAsrStatusText.Text = !ready
                 ? "Run Tools/Setup-TinyAsr.ps1 to build the runtime and install the model."
+                : language == "auto"
+                    ? "Auto: detects English, Russian and Ukrainian on new phrases. Waiting for speech."
                 : TinyAsrSession.SupportsLanguage(language)
                     ? $"Ready: {language}. One EN/RU/UK model, 16 kHz audio, fully offline."
-                    : "Select en, ru or uk. TinyASR requires one explicit language per session.";
+                    : "Select auto, en, ru or uk.";
             return;
         }
         if (IsVoskEngine(engineKey))

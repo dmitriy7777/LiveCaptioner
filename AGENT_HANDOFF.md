@@ -2,7 +2,20 @@
 
 Use this file to quickly restore project context in another Codex/agent session.
 
-## Latest update — defaults and saved preferences (2026-12-28)
+## Latest update — automatic TinyASR language detection (2026-12-28)
+
+- User requested automatic English/Russian/Ukrainian identification to avoid manual switching. Implemented `auto` using the existing native library's TinyLID C API, plus the pinned/checksummed `tinylid.bin.gz` model. `Tools/Setup-TinyAsr.ps1` now installs it; `.csproj` copies the installed `.bin` into output. Models/binaries/test recordings remain ignored.
+- New `TinyLidDetector` binds load/VAD/detect/thread/free functions. It restricts candidates to `en,ru,uk`, extracts speech using Silero VAD and returns no language for silence. No Python/cloud provider.
+- `TinyAsrAutoSession` buffers the opening, identifies a language, then replays the buffered audio into ASR. Attempts at ~2.4 s, extends uncertain results (<0.65) up to ~6 s, handles short final phrases at Stop. Re-detects after native end-of-turn or VAD pauses and at ~20 s for long input. Pending buffers/queues are bounded. Not arbitrary word-level code switching.
+- `TinyAsrSession.LoadForAuto` defers language-session creation, `Restart` reuses loaded weights after Finish, `UtteranceEnded` exposes native EOU without changing manual output. Recognition service selects auto/manual ownership on its existing single worker; Stop/cancel/free behavior stays on that worker.
+- `TinyAsrUpdate` has a `language` event and confidence; UI updates only the indicator, never the saved ComboBox. New installations default to `auto`; old saved explicit choices remain valid. Auto/Fast/2 threads is now selected and saved on this computer via the UI. Capture is stopped.
+- Setup skips overwriting an identical already-loaded DLL, so rerunning it can add TinyLID while the runtime is loaded. Source revision/C API version remain unchanged.
+- Validated nine FLEURS clips: all correct initial auto languages; both EN→RU→UK and UK→RU→EN in one session with retained phrase starts/ends. Auto nine-clip run: 88.26 s audio / 28.99 s processing. Live 33.24 s mixed stream: first text 3.73 s, ~9.24% average CPU, no growing queue. Ten seconds silence emits nothing. Scores/timings are small-set checks, not broad accuracy guarantees.
+- Actual Release WPF + Windows loopback test displayed all three languages in a single Start and detected Ukrainian last. Manual EN/RU/UK service checks and settings suite passed. Debug/Release builds: 0 warnings/errors. Details/commands: `Docs/TinyASR-auto-language.md`.
+- Additional edge checks passed: 2.2-second final buffer flushed on Stop, large capture packet, repeated Finish without duplication, and 49.14 seconds of continuous input across automatic utterance boundaries.
+- Preserve manual language modes and all existing engines. Keep local settings and all downloaded/generated runtime/test artifacts out of Git. Continue the authorized `main` GitHub delivery workflow after verification.
+
+## Previous update — defaults and saved preferences (2026-12-28)
 
 - User requested making TinyASR the default and retaining language/settings between launches. New installations start with TinyASR, English, Fast, 2 threads and Windows system audio; a saved explicit engine choice overrides the first-launch default.
 - `Podcast / Video` now selects TinyASR and does not force English. Other engine options and the other presets remain available.

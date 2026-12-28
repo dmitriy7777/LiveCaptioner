@@ -1,6 +1,6 @@
 # Default engine and saved preferences
 
-First-launch defaults are TinyASR, English (`en`), Fast mode, two CPU threads and Windows system audio. After a user selects a different language, engine or recognition setting, the next launch restores that choice. All existing engines remain available.
+First-launch defaults are TinyASR, automatic EN/RU/UK detection (`auto`), Fast mode, two CPU threads and Windows system audio. After a user selects a different language, engine or recognition setting, the next launch restores that choice. All existing engines remain available. Existing saved explicit language choices are preserved on upgrade; selecting `auto` once enables automatic switching thereafter.
 
 Preferences are stored separately for each Windows user:
 
@@ -21,7 +21,7 @@ Saved controls:
 
 Credentials and transcript text are never included. Model files, runtime binaries, window position and current recording state are not stored. Launching the app never starts recording automatically.
 
-Profile handling is deliberate: restore the saved profile, apply its defaults, then restore all saved manual overrides. Thus a user can keep the Meeting profile while explicitly selecting another engine or microphone. Selecting a profile in the UI still applies the corresponding preset; Podcast/Video now selects TinyASR and preserves the current language. TinyASR still requires `en`, `ru` or `uk`; Auto is not silently converted to English.
+Profile handling is deliberate: restore the saved profile, apply its defaults, then restore all saved manual overrides. Thus a user can keep the Meeting profile while explicitly selecting another engine or microphone. Selecting a profile in the UI still applies the corresponding preset; Podcast/Video now selects TinyASR and preserves the current language. TinyASR accepts `auto`, `en`, `ru` and `uk`. A detected language updates only the indicator, so it does not replace the saved `auto` selection with a manual language.
 
 Missing preferences use defaults. Unknown choices are ignored and numeric values are constrained to their control ranges. Invalid, oversized or unreadable JSON generates a log warning and uses defaults. A write failure is logged and does not terminate the app; while stopped it also displays a short status message. A failed write does not intentionally delete the previous valid file.
 
@@ -35,4 +35,4 @@ dotnet run --project Tests\SettingsSmoke\SettingsSmoke.csproj -p:RestoreFallback
 
 Passed: first-launch defaults; autosave before closing; restored Ukrainian, Balanced, four threads, microphone, gain, checkbox, Always on top and expansion; saved settings winning over profile defaults; Russian with a different engine; immediate close saving without waiting for debounce; Podcast choosing TinyASR without resetting language; malformed/null/oversized JSON; unknown selections; clamped values; failed serialization preserving the old file and cleaning temporary files.
 
-The normal Release executable was also tested through its UI: changed to Ukrainian and Balanced, closed, relaunched, and verified both restored with TinyASR still selected. Afterwards the test selections were returned to the previously used English, Fast and two threads. The app remains idle; no microphone/system recording was started for these preferences tests. Speech recognition performance was already tested separately in [TinyASR validation](TinyASR-validation.md).
+The initial preferences update was tested through the normal Release UI by restoring Ukrainian and Balanced. The subsequent automatic-language update also checks persisted `auto` in the test suite. Auto/Fast/two threads is now enabled on the source computer after a successful mixed-language system-audio test. Speech recognition measurements are in [manual TinyASR validation](TinyASR-validation.md) and [automatic language detection](TinyASR-auto-language.md).

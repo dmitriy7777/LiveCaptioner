@@ -38,7 +38,7 @@ if (-not (Test-Path -LiteralPath (Join-Path $source '.git'))) {
 }
 Invoke-Checked git @('-C', $source, 'fetch', '--depth=1', '--filter=blob:none', 'origin', $revision)
 Invoke-Checked git @('-C', $source, 'sparse-checkout', 'set', '--no-cone', '/src/', '/include/', '/Cargo.toml',
-    '/Cargo.lock', '/LICENSE', '/README.md', '/models/en-ru-uk.tzf.gz', '/models/silero_vad.onnx.gz')
+    '/Cargo.lock', '/LICENSE', '/README.md', '/models/en-ru-uk.tzf.gz', '/models/silero_vad.onnx.gz', '/models/tinylid.bin.gz')
 Invoke-Checked git @('-C', $source, 'checkout', '--detach', $revision)
 
 # Keep Rust entirely inside the ignored project toolchain directory; no machine PATH changes.
@@ -66,8 +66,15 @@ try {
     $env:RUSTUP_HOME = $previousRustup
 }
 
-Copy-Item -LiteralPath (Join-Path $source 'target/release/tinyasr.dll') -Destination (Join-Path $runtime 'tinyasr.dll') -Force
+$builtLibrary = Join-Path $source 'target/release/tinyasr.dll'
+$installedLibrary = Join-Path $runtime 'tinyasr.dll'
+# A model-only update should work even when the identical native DLL is already loaded by the app.
+if (-not (Test-Path -LiteralPath $installedLibrary) -or
+    (Get-FileHash -LiteralPath $builtLibrary).Hash -ne (Get-FileHash -LiteralPath $installedLibrary).Hash) {
+    Copy-Item -LiteralPath $builtLibrary -Destination $installedLibrary -Force
+}
 Copy-Item -LiteralPath (Join-Path $source 'LICENSE') -Destination (Join-Path $runtime 'LICENSE.txt') -Force
 Expand-VerifiedModel 'en-ru-uk.tzf' '5215D4E6C90B9C119F1267862D83833BA5B6EA9C28C5DF4EBEFE4265E26F2F53'
 Expand-VerifiedModel 'silero_vad.onnx' '4F4FD094F7D05A852D037C5C190C91FD2C0B87047F4F788DA63AD7322E7FBC13'
+Expand-VerifiedModel 'tinylid.bin' '3C5A84E8EF21C8245F07A9FE1F3EA2C0BF1366B2A2DB7ECC26668D491ECF8E79'
 Write-Output "TinyASR ready: $runtime (source $revision). Run dotnet build."

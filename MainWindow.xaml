@@ -142,7 +142,7 @@
                             <ComboBoxItem Content="Custom" Tag="custom"/>
                         </ComboBox>
                         <TextBlock x:Name="ProfileHintText"
-                                   Text="Local video captions: TinyASR, system audio. Select English, Russian or Ukrainian."
+                                   Text="Local video captions: TinyASR, system audio. Auto detects English, Russian and Ukrainian."
                                    Foreground="#9aa7bd"
                                    FontSize="12"
                                    TextWrapping="Wrap"
@@ -155,7 +155,7 @@
                         </ComboBox>
 
                         <TextBlock Text="Language" Foreground="#9aa7bd" FontSize="11" Margin="0,16,0,5"/>
-                        <ComboBox x:Name="LanguageComboBox" SelectedIndex="2" SelectionChanged="LanguageComboBox_SelectionChanged">
+                        <ComboBox x:Name="LanguageComboBox" SelectedIndex="0" SelectionChanged="LanguageComboBox_SelectionChanged">
                             <ComboBoxItem Content="auto"/>
                             <ComboBoxItem Content="ru"/>
                             <ComboBoxItem Content="en"/>
@@ -188,7 +188,7 @@
                                 <ComboBoxItem Content="2" Tag="2"/>
                                 <ComboBoxItem Content="4" Tag="4"/>
                             </ComboBox>
-                            <TextBlock Text="Select en, ru or uk above before starting. Audio stays on this computer. Fast mode reduces sentence re-decoding; Balanced uses a wider final beam."
+                            <TextBlock Text="Auto detects English, Russian and Ukrainian at phrase boundaries; the first words need a few seconds of speech. You can also select en, ru or uk explicitly. Audio stays on this computer."
                                        Foreground="#9aa7bd" FontSize="12" TextWrapping="Wrap" Margin="0,12,0,0"/>
                         </StackPanel>
 

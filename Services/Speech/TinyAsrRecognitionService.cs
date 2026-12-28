@@ -57,7 +57,8 @@ public sealed class TinyAsrRecognitionService : IDisposable
     {
         try
         {
-            using var session = new TinyAsrSession(root, language, threads, beam, lowCpu);
+            using var automatic = language == "auto" ? new TinyAsrAutoSession(root, threads, beam, lowCpu) : null;
+            using var session = automatic == null ? new TinyAsrSession(root, language, threads, beam, lowCpu) : null;
             _shutdown.Token.ThrowIfCancellationRequested();
             Volatile.Write(ref _accepting, 1);
             ready.TrySetResult();
@@ -70,11 +71,11 @@ public sealed class TinyAsrRecognitionService : IDisposable
                     var samples = new float[pcm.Length / 2];
                     for (var i = 0; i < samples.Length; i++)
                         samples[i] = (short)(pcm[2 * i] | pcm[2 * i + 1] << 8) / 32768f;
-                    Publish(session.Push(samples));
+                    Publish(automatic?.Push(samples) ?? session!.Push(samples));
                 }
             }
             _shutdown.Token.ThrowIfCancellationRequested();
-            Publish(session.Finish());
+            Publish(automatic?.Finish() ?? session!.Finish());
         }
         catch (OperationCanceledException)
         {

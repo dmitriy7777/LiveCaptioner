@@ -21,7 +21,7 @@ internal static class Program
         {
             var first = CreateWindow(store);
             Equal("tinyasr-local", Choice(first, "EngineComboBox"), "first launch engine");
-            Equal("en", Choice(first, "LanguageComboBox"), "first launch language");
+            Equal("auto", Choice(first, "LanguageComboBox"), "first launch language");
             Equal("fast", Choice(first, "TinyAsrModeComboBox"), "first launch TinyASR mode");
             Equal("2", Choice(first, "TinyAsrThreadsComboBox"), "first launch CPU threads");
             SetChoice(first, "LanguageComboBox", "uk");
@@ -61,7 +61,11 @@ internal static class Program
             SetChoice(third, "ProfileComboBox", "podcast");
             Equal("tinyasr-local", Choice(third, "EngineComboBox"), "podcast preset now uses TinyASR");
             Equal("ru", Choice(third, "LanguageComboBox"), "preset preserves selected language");
+            SetChoice(third, "LanguageComboBox", "auto");
             third.Close();
+            var automatic = CreateWindow(store);
+            Equal("auto", Choice(automatic, "LanguageComboBox"), "automatic mode survives restart");
+            automatic.Close();
 
             File.WriteAllText(store.FilePath, "{ invalid json");
             var corrupt = CreateWindow(store);
@@ -78,7 +82,7 @@ internal static class Program
             });
             var unknown = CreateWindow(store);
             Equal("tinyasr-local", Choice(unknown, "EngineComboBox"), "unknown engine fallback");
-            Equal("en", Choice(unknown, "LanguageComboBox"), "unknown language fallback");
+            Equal("auto", Choice(unknown, "LanguageComboBox"), "unknown language fallback");
             Equal(4d, Control<Slider>(unknown, "VoskSystemAudioGainSlider").Value, "slider value is constrained");
             unknown.Close();
             File.WriteAllText(store.FilePath, "{\"Selections\":null,\"Toggles\":null,\"Values\":null}");

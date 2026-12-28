@@ -27,6 +27,8 @@
              Link="TinyASR-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Models/TinyASR/en-ru-uk.tzf;Models/TinyASR/silero_vad.onnx" Condition="Exists('Models/TinyASR/en-ru-uk.tzf')"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Models/TinyASR/tinylid.bin" Condition="Exists('Models/TinyASR/tinylid.bin')"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

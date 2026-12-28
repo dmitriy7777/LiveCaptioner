@@ -16,7 +16,7 @@ Current status:
 
 - The app starts and builds.
 - The UI is English-only now to avoid mixed language labels and encoding issues.
-- `TinyASR local - EN / RU / UK` is the first-launch default, with English, Fast mode, two CPU threads and Windows system audio. Later launches restore the user's last selected engine and settings.
+- `TinyASR local - EN / RU / UK` is the first-launch default, with automatic EN/RU/UK language detection, Fast mode, two CPU threads and Windows system audio. Later launches restore the user's last selected engine and settings.
 - `OpenAI cloud - fast` uses the Realtime WebSocket API and streams audio instead of sending delayed WAV chunks.
 - OpenAI realtime text works well enough for live captions, but speaker separation is still experimental.
 - Vosk local recognition remains the main offline/local workflow.
@@ -57,6 +57,7 @@ The alternate output path is useful when Visual Studio is running and locks norm
 - Live audio level indicator.
 - Local Vosk recognition.
 - Local Whisper recognition through Whisper.net.
+- Local TinyASR with automatic English/Russian/Ukrainian identification through TinyLID.
 - OpenAI realtime transcription through `gpt-realtime-2` session + `gpt-realtime-whisper` input transcription.
 - Experimental local speaker split for OpenAI realtime using pitch/timbre voiceprints.
 - OpenAI chunked cloud transcription through `gpt-4o-mini-transcribe`.
@@ -91,7 +92,9 @@ Startup applies profile defaults first, then restores saved manual overrides. Se
 
 ### TinyASR local — English / Russian / Ukrainian
 
-TinyASR is an additional offline engine; Vosk, Whisper, Windows Speech and OpenAI remain available. Select `TinyASR local - EN / RU / UK`, then choose `en`, `ru` or `uk`. The upstream API requires one explicit language per session; `auto` is rejected with a readable message. This integration does not switch languages automatically or add speaker diarization.
+TinyASR is an additional offline engine; Vosk, Whisper, Windows Speech and OpenAI remain available. Select `TinyASR local - EN / RU / UK` and `auto` to detect English, Russian and Ukrainian using local TinyLID. The app re-detects language at utterance boundaries and periodically during long speech, reusing the same ASR weights. It buffers the opening audio before choosing a language, then replays that audio into recognition. Explicit `en`, `ru` and `uk` modes remain available. Auto does not add speaker diarization or simultaneous translation.
+
+The detected language and confidence appear in the TinyASR panel. Short/uncertain openings wait for more audio; first text therefore takes a few seconds. Very short phrases and closely related Russian/Ukrainian words can still be misidentified. See [automatic language detection, measurements and limitations](Docs/TinyASR-auto-language.md).
 
 Recommended on the source laptop: `Fast - lower CPU`, `2` CPU threads, `Windows system audio`. Microphone capture is also wired to the same 16 kHz mono pipeline. Balanced uses a wider beam for final text and costs more CPU. Recognition runs on a dedicated worker; audio callbacks and the WPF interface do not perform inference. The queue is limited to six seconds of audio and reports an error instead of silently dropping audio or accumulating unlimited delay. Stop drains queued audio, finalizes the last sentence and releases the model.
 
@@ -102,7 +105,7 @@ Install/recreate the local runtime and model from the project directory:
 dotnet build LiveCaptioner.csproj -c Release
 ```
 
-Setup pins the upstream source revision, verifies the two downloaded model hashes, builds a Windows x64 DLL using a project-local Rust toolchain and expands the EN/RU/UK model plus Silero VAD into `Models/TinyASR`. No Python or API key is required. Rust is only a build dependency; it is not needed to run an already built application. The DLL and model files are copied into build/publish output. Downloaded sources, toolchains, models, binaries and speech fixtures are ignored by Git. See [third-party notices](THIRD_PARTY_NOTICES.md).
+Setup pins the upstream source revision, verifies all three downloaded model hashes, builds a Windows x64 DLL using a project-local Rust toolchain and expands the EN/RU/UK model, Silero VAD and TinyLID into `Models/TinyASR`. Existing installations can rerun setup to add the approximately 4 MB language model; an unchanged native DLL is not overwritten while loaded. No Python or API key is required. Rust is only a build dependency; it is not needed to run an already built application. The DLL and model files are copied into build/publish output. Downloaded sources, toolchains, models, binaries and speech fixtures are ignored by Git. See [third-party notices](THIRD_PARTY_NOTICES.md).
 
 Validated on the source i7-4510U laptop with nine real speech clips and end-to-end Windows system-audio tests in all three languages. See [measurements, limitations and reproduction commands](Docs/TinyASR-validation.md). A small validation set is not evidence of general accuracy or superiority over other engines.
 

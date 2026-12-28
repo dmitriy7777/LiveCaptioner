@@ -12,8 +12,8 @@ internal static class ServiceChecks
             new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
         using (var invalid = new TinyAsrRecognitionService())
         {
-            try { await invalid.StartAsync(root, "auto", 2, 1, true); throw new Exception("Auto was accepted unexpectedly."); }
-            catch (ArgumentException) { Console.WriteLine("PASS: unsupported Auto fails cleanly."); }
+            try { await invalid.StartAsync(root, "de", 2, 1, true); throw new Exception("Unsupported language was accepted unexpectedly."); }
+            catch (ArgumentException) { Console.WriteLine("PASS: unsupported language fails cleanly."); }
         }
         foreach (var sample in samples.GroupBy(x => x.Language).Select(x => x.First()))
         {

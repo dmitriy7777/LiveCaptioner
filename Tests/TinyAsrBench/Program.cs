@@ -8,6 +8,14 @@ using LiveCaptioner.Services.Speech;
 using NAudio.Wave;
 
 Console.OutputEncoding = Encoding.UTF8;
+if (args.Length == 3 && args[0] == "--make-mixed")
+    return AutoChecks.CreateMixedFile(Path.GetFullPath(args[1]), Path.GetFullPath(args[2]));
+if (args.Length == 3 && args[0] == "--auto-edges")
+    return AutoChecks.CheckEdges(Path.GetFullPath(args[1]), Path.GetFullPath(args[2]));
+if (args.Length == 3 && args[0] == "--lid")
+    return LanguageChecks.Run(Path.GetFullPath(args[1]), Path.GetFullPath(args[2]));
+if (args.Length == 3 && args[0] is "--auto-check" or "--auto-live")
+    return await AutoChecks.RunAsync(Path.GetFullPath(args[1]), Path.GetFullPath(args[2]), args[0] == "--auto-live");
 if (args.Length == 3 && args[0] == "--smoke")
     return await ServiceChecks.RunAsync(Path.GetFullPath(args[1]), Path.GetFullPath(args[2]));
 if (args.Length < 3)

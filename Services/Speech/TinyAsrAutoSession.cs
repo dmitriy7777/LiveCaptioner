@@ -1,0 +1,140 @@
+namespace LiveCaptioner.Services.Speech;
+
+/// <summary>Detects each utterance before streaming it, reusing one ASR model. All calls share the audio worker.</summary>
+public sealed class TinyAsrAutoSession : IDisposable
+{
+    private const int Rate = TinyAsrSession.SampleRate;
+    private const int BlockSize = Rate / 10;
+    private const int VadInterval = Rate * 4 / 10;
+    private const int PreRoll = Rate * 4 / 10;
+    private const int MaximumSegment = Rate * 20;
+    private readonly TinyLidDetector _detector;
+    private readonly TinyAsrSession _recognizer;
+    private readonly List<float> _pending = new();
+    private readonly List<float> _vadWindow = new();
+    private int _sinceVad;
+    private int _segmentSamples;
+    private int _nextDetection = Rate * 24 / 10;
+    private bool _hadSpeech;
+    private bool _active;
+    private bool _finished;
+
+    public TinyAsrAutoSession(string root, int threads = 2, int beam = 1, bool lowCpu = true)
+    {
+        _detector = new TinyLidDetector(root, threads);
+        try { _recognizer = TinyAsrSession.LoadForAuto(root, threads, beam, lowCpu); }
+        catch { _detector.Dispose(); throw; }
+    }
+
+    public IReadOnlyList<TinyAsrUpdate> Push(float[] samples)
+    {
+        if (_finished) throw new InvalidOperationException("Auto recognition has already finished.");
+        var updates = new List<TinyAsrUpdate>();
+        // Accept arbitrary capture packet sizes without changing pause/detection timing or buffer bounds.
+        for (var offset = 0; offset < samples.Length; offset += BlockSize)
+        {
+            var block = samples.AsSpan(offset, Math.Min(BlockSize, samples.Length - offset)).ToArray();
+            _vadWindow.AddRange(block);
+            if (_vadWindow.Count > Rate) _vadWindow.RemoveRange(0, _vadWindow.Count - Rate);
+            if (_active)
+            {
+                updates.AddRange(_recognizer.Push(block));
+                _segmentSamples += block.Length;
+                if (_recognizer.UtteranceEnded)
+                {
+                    EndUtterance(updates, carrySilence: false);
+                    continue;
+                }
+            }
+            else _pending.AddRange(block);
+            _sinceVad += block.Length;
+            if (_sinceVad < VadInterval || _vadWindow.Count < Rate * 8 / 10) continue;
+            _sinceVad = 0;
+            var voiced = _detector.SpeechSampleCount(_vadWindow.ToArray()) > 0;
+            _hadSpeech |= voiced;
+
+            if (_active)
+            {
+                if (!voiced || _segmentSamples >= MaximumSegment)
+                    EndUtterance(updates, carrySilence: !voiced);
+                continue;
+            }
+            if (!voiced)
+            {
+                if (_hadSpeech)
+                {
+                    BeginUtterance(updates, force: true);
+                    EndUtterance(updates, carrySilence: true);
+                }
+                else KeepPreRoll(); // Discard only confirmed leading silence, not the start of a new phrase.
+            }
+            else if (_pending.Count >= _nextDetection)
+                BeginUtterance(updates, force: _pending.Count >= Rate * 6);
+        }
+        return updates;
+    }
+
+    private void BeginUtterance(List<TinyAsrUpdate> updates, bool force)
+    {
+        if (_pending.Count == 0) return;
+        var detected = _detector.Detect(_pending.ToArray());
+        if (detected == null)
+        {
+            if (_pending.Count > Rate * 8)
+                throw new InvalidOperationException("Auto could not identify speech. Select en, ru or uk explicitly.");
+            return;
+        }
+        // Closely related languages can be ambiguous after just a word or two. Collect more before choosing.
+        if (!force && detected.Confidence < 0.65f)
+        {
+            _nextDetection = Math.Min(Rate * 6, _pending.Count + Rate * 16 / 10);
+            return;
+        }
+        _recognizer.Restart(detected.Language);
+        updates.Add(new("language", detected.Language, detected.Confidence));
+        _segmentSamples = _pending.Count;
+        // Replay EVERY buffered sample into ASR after identification. It has not been decoded previously.
+        for (var offset = 0; offset < _pending.Count; offset += BlockSize)
+            updates.AddRange(_recognizer.Push(_pending.GetRange(offset, Math.Min(BlockSize, _pending.Count - offset)).ToArray()));
+        _pending.Clear();
+        _active = true;
+    }
+
+    private void EndUtterance(List<TinyAsrUpdate> updates, bool carrySilence)
+    {
+        if (_active) updates.AddRange(_recognizer.Finish());
+        _active = false;
+        _hadSpeech = false;
+        _segmentSamples = 0;
+        _nextDetection = Rate * 24 / 10;
+        _sinceVad = 0;
+        _pending.Clear();
+        // Never replay already decoded speech at a forced/end-of-turn boundary.
+        if (carrySilence) KeepPreRoll();
+        else _vadWindow.Clear();
+    }
+
+    private void KeepPreRoll()
+    {
+        if (_vadWindow.Count > PreRoll) _vadWindow.RemoveRange(0, _vadWindow.Count - PreRoll);
+        _pending.Clear();
+        _pending.AddRange(_vadWindow);
+    }
+
+    public IReadOnlyList<TinyAsrUpdate> Finish()
+    {
+        if (_finished) return Array.Empty<TinyAsrUpdate>();
+        var updates = new List<TinyAsrUpdate>();
+        if (!_active) BeginUtterance(updates, force: true); // Also handle a short final phrase with no trailing pause.
+        EndUtterance(updates, carrySilence: false);
+        _finished = true;
+        return updates;
+    }
+
+    public void Dispose()
+    {
+        _recognizer.Dispose();
+        _detector.Dispose();
+        _finished = true;
+    }
+}

@@ -2,6 +2,8 @@
 
 Date: 2026-12-28. Project: `C:\Projects\LiveCaptioner`.
 
+This report records the original explicit-language integration. Automatic detection was added afterwards; its behavior and separate measurements are documented in [TinyASR auto language](TinyASR-auto-language.md).
+
 ## Installed integration
 
 - Upstream: https://github.com/dkaraush/tinyasr, pinned revision `39021c5372df3d311c9968583c60331e03ab097b`, C API 10.
