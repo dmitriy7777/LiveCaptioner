@@ -2,7 +2,19 @@
 
 Use this file to quickly restore project context in another Codex/agent session.
 
-## Latest update — TinyASR (2026-12-28)
+## Latest update — defaults and saved preferences (2026-12-28)
+
+- User requested making TinyASR the default and retaining language/settings between launches. New installations start with TinyASR, English, Fast, 2 threads and Windows system audio; a saved explicit engine choice overrides the first-launch default.
+- `Podcast / Video` now selects TinyASR and does not force English. Other engine options and the other presets remain available.
+- `Services/Settings/UserSettingsStore.cs` loads/saves JSON at `%LOCALAPPDATA%/LiveCaptioner/settings.json`. It writes a complete temporary file and renames it into place; failed serialization leaves the old file intact. The settings file lives outside Git.
+- `MainWindow.Settings.cs` explicitly lists preference controls. Saves happen 500 ms after changes and on close. Stored: language, engine, source, profile, Whisper model/chunks, TinyASR mode/threads, Vosk/OpenAI parameters, Always on top, advanced Vosk panel expansion. No credentials/transcripts/model data are serialized.
+- Startup restores the profile selection, applies its defaults, then restores manual overrides with selection callbacks suppressed. Do not call `ApplySelectedProfile` again after restoration, or saved engine/source/values will be lost.
+- Unknown selection keys are ignored, finite numeric values constrained to the control range, null dictionaries tolerated, malformed/oversize/unreadable JSON logged and replaced by safe in-memory defaults. Read/write errors do not crash startup or shutdown.
+- Debug and Release builds passed with 0 warnings/errors. `Tests/SettingsSmoke` passed default selection, autosave, restore of UK/Balanced/4 threads/microphone/gain/toggles, profile overrides, immediate close flush, another engine plus Russian, invalid/null JSON, invalid choices/ranges and failed-save preservation. It uses an injected store under ignored `Tests/Artifacts`, leaving production preferences untouched.
+- Actual Release UI restart also verified: selected Ukrainian + Balanced, closed, relaunched, observed TinyASR/UK/Balanced restored. Test selections were then returned to the previously used English/Fast/2 threads; live user preferences now exist in LocalAppData. The test window was closed for the final Release rebuild; no audio capture remains active.
+- Documentation: `Docs/User-settings.md`; run `dotnet run --project Tests/SettingsSmoke/SettingsSmoke.csproj -p:RestoreFallbackFolders=`. Continue excluding local settings, models, binaries, toolchains and generated test artifacts from Git.
+
+## Previous update — TinyASR (2026-12-28)
 
 - Delivery: user explicitly requested saving context and pushing this TinyASR update to `https://github.com/dmitriy7777/LiveCaptioner`, branch `main`. Commit source, UI, setup/test scripts, notices and validation documentation only. Never add downloaded models, native/generated binaries, Rust toolchains, test audio, raw benchmark artifacts or logs; `.gitignore` covers their local directories. On another computer, recreate the runtime/models with `Tools/Setup-TinyAsr.ps1`.
 - Final verification: Debug and Release builds succeeded with 0 warnings/errors, the Release executable launched, and expected runtime/model/license files were present in Release output. The completed validation report is retained in `Docs/TinyASR-validation.md`.

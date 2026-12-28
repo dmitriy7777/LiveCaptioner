@@ -9,6 +9,7 @@ using LiveCaptioner.Models;
 using LiveCaptioner.Services.Audio;
 using LiveCaptioner.Services.Diagnostics;
 using LiveCaptioner.Services.Speech;
+using LiveCaptioner.Services.Settings;
 using Microsoft.Win32;
 
 namespace LiveCaptioner;
@@ -40,7 +41,7 @@ public partial class MainWindow : Window
     private bool _isStarting;
     private bool _isStoppingTinyAsr;
     private bool _isApplyingProfile;
-    private string _activeEngineKey = "openai-cloud";
+    private string _activeEngineKey = "tinyasr-local";
     private string _activeLanguage = "en";
     private string _activeAudioSourceName = "Windows system audio";
     private string _lastCaptionText = "";
@@ -62,15 +63,20 @@ public partial class MainWindow : Window
     private string _currentOpenAIRealtimeSpeaker = "Monologue";
     private bool _openAIRealtimeSpeakerSplitEnabled;
 
-    public MainWindow()
+    public MainWindow() : this(new UserSettingsStore())
     {
+    }
+
+    internal MainWindow(UserSettingsStore settingsStore)
+    {
+        _settingsStore = settingsStore;
         AppLogger.Initialize(ProjectRoot);
         AppLogger.Info("MainWindow constructing.");
         AppLogger.Memory("Startup");
         InitializeComponent();
         _whisperModelManager.MoveLegacyModelIfNeeded();
         SelectAvailableModel();
-        ApplySelectedProfile(updateStatus: false);
+        InitializePreferences();
         UpdateSettingsVisibility();
         UpdateModelStatus();
         AppLogger.Info("MainWindow initialized.");
@@ -391,7 +397,7 @@ public partial class MainWindow : Window
 
     private void ProfileComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!IsInitialized || _isRunning || _isApplyingProfile)
+        if (!IsInitialized || _isRunning || _isApplyingProfile || _isRestoringSettings)
         {
             return;
         }
@@ -403,7 +409,7 @@ public partial class MainWindow : Window
 
     private void ModelComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!IsInitialized || _isRunning)
+        if (!IsInitialized || _isRunning || _isRestoringSettings)
         {
             return;
         }
@@ -414,7 +420,7 @@ public partial class MainWindow : Window
 
     private void EngineComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!IsInitialized)
+        if (!IsInitialized || _isRestoringSettings)
         {
             return;
         }
@@ -436,7 +442,7 @@ public partial class MainWindow : Window
 
     private void LanguageComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!IsInitialized || _isRunning)
+        if (!IsInitialized || _isRunning || _isRestoringSettings)
         {
             return;
         }
@@ -446,7 +452,7 @@ public partial class MainWindow : Window
 
     private void AudioSourceComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!IsInitialized || _isRunning)
+        if (!IsInitialized || _isRunning || _isRestoringSettings)
         {
             return;
         }
@@ -509,9 +515,8 @@ public partial class MainWindow : Window
                     break;
                 case "podcast":
                 default:
-                    SelectComboBoxItemByTag(EngineComboBox, "openai-cloud");
+                    SelectComboBoxItemByTag(EngineComboBox, "tinyasr-local");
                     AudioSourceComboBox.SelectedIndex = 1;
-                    LanguageComboBox.SelectedIndex = 2;
                     SelectComboBoxItemByTag(OpenAILanguageModeComboBox, "en");
                     SelectComboBoxItemByTag(OpenAIRealtimePresetComboBox, "balanced");
                     OpenAIPreserveLanguageCheckBox.IsChecked = true;
@@ -525,7 +530,7 @@ public partial class MainWindow : Window
                     VoskSpeakerVectorThresholdSlider.Value = 0.64;
                     VoskSpeakerPauseSlider.Value = 4.0;
                     VoskSentenceFormattingCheckBox.IsChecked = true;
-                    ProfileHintText.Text = "Default for English monologues and videos: OpenAI fast, system audio, one speaker.";
+                    ProfileHintText.Text = "Local video captions: TinyASR, system audio. Select English, Russian or Ukrainian.";
                     break;
             }
         }
@@ -557,6 +562,7 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        SavePreferences();
         AppLogger.Info("Application closing.");
         StopListening();
         _whisperModelManager.Dispose();
@@ -1243,7 +1249,7 @@ public partial class MainWindow : Window
 
     private string GetSelectedEngineKey()
     {
-        return (EngineComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "whisper-balanced";
+        return (EngineComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "tinyasr-local";
     }
 
     private VoskAudioSource GetSelectedVoskAudioSource()

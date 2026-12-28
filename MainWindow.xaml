@@ -142,7 +142,7 @@
                             <ComboBoxItem Content="Custom" Tag="custom"/>
                         </ComboBox>
                         <TextBlock x:Name="ProfileHintText"
-                                   Text="Default for English monologues and videos: OpenAI fast, system audio, one speaker."
+                                   Text="Local video captions: TinyASR, system audio. Select English, Russian or Ukrainian."
                                    Foreground="#9aa7bd"
                                    FontSize="12"
                                    TextWrapping="Wrap"
@@ -150,8 +150,8 @@
 
                         <TextBlock Text="Source" Foreground="#9aa7bd" FontSize="11" Margin="0,16,0,5"/>
                         <ComboBox x:Name="AudioSourceComboBox" SelectedIndex="1" SelectionChanged="AudioSourceComboBox_SelectionChanged">
-                            <ComboBoxItem Content="Microphone"/>
-                            <ComboBoxItem Content="Windows system audio"/>
+                            <ComboBoxItem Content="Microphone" Tag="microphone"/>
+                            <ComboBoxItem Content="Windows system audio" Tag="system"/>
                         </ComboBox>
 
                         <TextBlock Text="Language" Foreground="#9aa7bd" FontSize="11" Margin="0,16,0,5"/>
@@ -163,7 +163,7 @@
                         </ComboBox>
 
                         <TextBlock Text="Recognition engine" Foreground="#9aa7bd" FontSize="11" Margin="0,16,0,5"/>
-                        <ComboBox x:Name="EngineComboBox" SelectedIndex="4" SelectionChanged="EngineComboBox_SelectionChanged">
+                        <ComboBox x:Name="EngineComboBox" SelectedIndex="6" SelectionChanged="EngineComboBox_SelectionChanged">
                             <ComboBoxItem Content="Whisper balanced" Tag="whisper-balanced"/>
                             <ComboBoxItem Content="Whisper fast / raw" Tag="whisper-fast"/>
                             <ComboBoxItem Content="Windows Speech Recognition" Tag="windows-speech"/>
@@ -201,7 +201,7 @@
                                        TextWrapping="Wrap"
                                        Margin="0,8,0,0"/>
 
-                            <Expander Header="Advanced Vosk settings"
+                            <Expander x:Name="VoskAdvancedExpander" Header="Advanced Vosk settings"
                                       Foreground="#dce5f3"
                                       Margin="0,12,0,0"
                                       IsExpanded="False">

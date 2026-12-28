@@ -16,7 +16,7 @@ Current status:
 
 - The app starts and builds.
 - The UI is English-only now to avoid mixed language labels and encoding issues.
-- `OpenAI cloud - fast` is the current default workflow for English system-audio monologues and videos.
+- `TinyASR local - EN / RU / UK` is the first-launch default, with English, Fast mode, two CPU threads and Windows system audio. Later launches restore the user's last selected engine and settings.
 - `OpenAI cloud - fast` uses the Realtime WebSocket API and streams audio instead of sending delayed WAV chunks.
 - OpenAI realtime text works well enough for live captions, but speaker separation is still experimental.
 - Vosk local recognition remains the main offline/local workflow.
@@ -64,6 +64,7 @@ The alternate output path is useful when Visual Studio is running and locks norm
 - Sherpa-ONNX local engine is selectable, but currently waits for a native runtime bridge under `Tools\sherpa-onnx`.
 - Windows Speech Recognition fallback.
 - Context-sensitive settings for each engine.
+- Automatic per-user persistence of language, engine, source, profile, TinyASR mode/threads and advanced recognition settings.
 - Vosk partial live text.
 - Vosk system audio gain.
 - Vosk system audio noise gate.
@@ -81,6 +82,12 @@ The alternate output path is useful when Visual Studio is running and locks norm
 - Runtime logging to console and log file.
 
 ## Recognition Engines
+
+### Saved preferences
+
+Preferences are saved automatically after a short delay when a setting changes, and again when the window closes. They are stored at `%LOCALAPPDATA%\LiveCaptioner\settings.json`, outside the repository. This includes the selected language/engine/source/profile, Whisper model and chunk lengths, TinyASR mode and CPU threads, Vosk controls, OpenAI recognition options, Always on top and the advanced Vosk panel state. Credentials, transcripts, models and binary data are not included.
+
+Startup applies profile defaults first, then restores saved manual overrides. Selecting a profile explicitly still applies that preset. `Podcast / Video` now chooses TinyASR and keeps the selected language; it no longer switches to OpenAI or forces English. Invalid/removed selections fall back to defaults, numeric controls are constrained to valid ranges, and a damaged preferences file does not prevent startup. Details and verification: [saved preferences](Docs/User-settings.md).
 
 ### TinyASR local — English / Russian / Ukrainian
 
