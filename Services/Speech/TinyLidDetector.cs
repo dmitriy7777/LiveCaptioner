@@ -40,6 +40,12 @@ public sealed class TinyLidDetector : IDisposable
         return checked((int)count);
     }
 
+    public float[] ExtractSpeech(float[] samples)
+    {
+        var count = SpeechSampleCount(samples);
+        return _speechScratch.AsSpan(0, count).ToArray();
+    }
+
     public TinyLidResult? Detect(float[] samples)
     {
         ObjectDisposedException.ThrowIf(_model == IntPtr.Zero, this);

@@ -12,6 +12,7 @@
 
   <ItemGroup>
     <PackageReference Include="NAudio" Version="2.3.0" />
+    <PackageReference Include="org.k2fsa.sherpa.onnx" Version="2.0.4" />
     <PackageReference Include="System.Speech" Version="10.0.9" />
     <PackageReference Include="Vosk" Version="0.3.38" />
     <PackageReference Include="Whisper.net" Version="1.9.1" />
@@ -20,6 +21,8 @@
 
   <ItemGroup>
     <Compile Remove="Tests/**/*.cs" />
+    <Content Include="Models/Speakers/*.onnx;Models/Speakers/*LICENSE.txt" Condition="Exists('Models/Speakers')"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Remove="Tools/tinyasr/**;Tools/toolchains/**;Tests/Artifacts/**" />
     <Content Include="Tools/tinyasr/tinyasr.dll" Condition="Exists('Tools/tinyasr/tinyasr.dll')"
              Link="tinyasr.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

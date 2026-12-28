@@ -24,6 +24,8 @@ public sealed class TinyAsrAutoSession : IDisposable
     private bool _hadSpeech;
     private bool _active;
     private bool _finished;
+    private long _inputSamples;
+    private double _utteranceOffset;
 
     public TinyAsrAutoSession(string root, int threads = 2, int beam = 1, bool lowCpu = true,
         Action<TinyAsrUpdate>? onUpdate = null, Action<string>? onStage = null)
@@ -48,6 +50,7 @@ public sealed class TinyAsrAutoSession : IDisposable
         for (var offset = 0; offset < samples.Length; offset += BlockSize)
         {
             var block = samples.AsSpan(offset, Math.Min(BlockSize, samples.Length - offset)).ToArray();
+            _inputSamples += block.Length;
             _vadWindow.AddRange(block);
             if (_vadWindow.Count > Rate) _vadWindow.RemoveRange(0, _vadWindow.Count - Rate);
             if (_active)
@@ -123,6 +126,7 @@ public sealed class TinyAsrAutoSession : IDisposable
         }
         _onStage?.Invoke("asr-restart");
         _recognizer.Restart(detected.Language);
+        _utteranceOffset = (_inputSamples - _pending.Count) / (double)Rate;
         Emit(updates, [new("language", detected.Language, detected.Confidence)]);
         _segmentSamples = _pending.Count;
         // Replay EVERY buffered sample into ASR after identification. It has not been decoded previously.
@@ -165,10 +169,18 @@ public sealed class TinyAsrAutoSession : IDisposable
     {
         foreach (var update in ready)
         {
-            updates.Add(update);
+            var absolute = update.Words == null ? update : update with
+            {
+                Words = update.Words.Select(w => w with
+                {
+                    StartSeconds = w.StartSeconds + _utteranceOffset,
+                    EndSeconds = w.EndSeconds + _utteranceOffset
+                }).ToArray()
+            };
+            updates.Add(absolute);
             // Deliver partial text immediately, including while replaying the identification buffer.
             // Waiting until the entire replay finishes adds avoidable latency without improving accuracy.
-            _onUpdate?.Invoke(update);
+            _onUpdate?.Invoke(absolute);
         }
     }
 

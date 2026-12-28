@@ -24,13 +24,14 @@ public partial class MainWindow
     [
         AlwaysOnTopCheckBox, VoskPartialResultsCheckBox, VoskInterviewVocabularyCheckBox,
         VoskSystemNoiseGateCheckBox, VoskAutoSpeakerTurnsCheckBox, VoskSpeakerVectorsCheckBox,
-        VoskSentenceFormattingCheckBox, OpenAIRealtimeSpeakerSplitCheckBox, OpenAIPreserveLanguageCheckBox
+        VoskSentenceFormattingCheckBox, OpenAIRealtimeSpeakerSplitCheckBox, OpenAIPreserveLanguageCheckBox,
+        TinyAsrSpeakerSplitCheckBox
     ];
 
     private Slider[] PreferenceValues =>
     [
         ChunkSecondsSlider, OpenAIChunkSecondsSlider, VoskSystemAudioGainSlider,
-        VoskSpeakerVectorThresholdSlider, VoskSpeakerPauseSlider
+        VoskSpeakerVectorThresholdSlider, VoskSpeakerPauseSlider, TinyAsrSpeakerThresholdSlider
     ];
 
     private void InitializePreferences()

@@ -192,6 +192,18 @@
                                 <ComboBoxItem Content="2" Tag="2"/>
                                 <ComboBoxItem Content="4" Tag="4"/>
                             </ComboBox>
+                            <CheckBox x:Name="TinyAsrSpeakerSplitCheckBox" Content="Detect speakers locally"
+                                      IsChecked="True" Foreground="#dce5f3" Margin="0,12,0,0"/>
+                            <TextBlock Text="Voice match threshold" Foreground="#9aa7bd" FontSize="11" Margin="0,10,0,5"/>
+                            <Slider x:Name="TinyAsrSpeakerThresholdSlider" Minimum="0.20" Maximum="0.80" Value="0.40"
+                                    TickFrequency="0.01" IsSnapToTickEnabled="True"
+                                    ToolTip="Higher values create more separate speakers; lower values merge more voices."/>
+                            <TextBlock Text="{Binding ElementName=TinyAsrSpeakerThresholdSlider, Path=Value, StringFormat={}{0:0.00}}"
+                                       Foreground="#dce5f3" FontSize="12"/>
+                            <TextBlock x:Name="TinyAsrSpeakerStatusText" Foreground="#9aa7bd" FontSize="12"
+                                       TextWrapping="Wrap" Margin="0,8,0,0"/>
+                            <TextBlock Text="Speaker numbers are anonymous and reset on Start. Times are relative to Start. Voice labels may be refined after 2–4 seconds. Short, overlapping or noisy speech can remain Speaker ?."
+                                       Foreground="#9aa7bd" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0"/>
                             <TextBlock Text="Auto detects English, Russian and Ukrainian at phrase boundaries; the first words need a few seconds of speech. You can also select en, ru or uk explicitly. Audio stays on this computer."
                                        Foreground="#9aa7bd" FontSize="12" TextWrapping="Wrap" Margin="0,12,0,0"/>
                         </StackPanel>

@@ -19,16 +19,21 @@ public sealed class TinyAsrRecognitionService : IDisposable
     private byte[] _latestPcm = [];
     private int _running;
     private bool _reportedLag;
+    private SpeakerDetectionOptions? _speakerOptions;
 
     public event EventHandler<TinyAsrUpdate>? TextReceived;
     public event EventHandler<string>? ErrorReceived;
     public event EventHandler<string>? StatusReceived;
+    public event EventHandler<SpeakerTurn>? SpeakerTurnReceived;
+    public event EventHandler<string>? SpeakerStatusReceived;
 
-    public async Task StartAsync(string root, string language, int threads, int beam, bool lowCpu)
+    public async Task StartAsync(string root, string language, int threads, int beam, bool lowCpu,
+        SpeakerDetectionOptions? speakers = null)
     {
         if (_worker != null) throw new InvalidOperationException("TinyASR has already started.");
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         AppLogger.Initialize(root);
+        _speakerOptions = speakers;
         SetStage("model-load");
         Volatile.Write(ref _running, 1);
         _diagnosticsTimer = new Timer(_ => LogProgress(), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
@@ -76,11 +81,26 @@ public sealed class TinyAsrRecognitionService : IDisposable
 
     private void Run(string root, string language, int threads, int beam, bool lowCpu, TaskCompletionSource ready)
     {
+        OnlineSpeakerDiarizer? diarizer = null;
         try
         {
             using var automatic = language == "auto"
                 ? new TinyAsrAutoSession(root, threads, beam, lowCpu, onUpdate: PublishUpdate, onStage: SetStage) : null;
             using var session = automatic == null ? new TinyAsrSession(root, language, threads, beam, lowCpu) : null;
+            if (_speakerOptions != null)
+            {
+                try
+                {
+                    SetStage("speaker-model-load");
+                    diarizer = new(root, _speakerOptions, turn => SpeakerTurnReceived?.Invoke(this, turn));
+                    SpeakerStatusReceived?.Invoke(this, "Local speaker detection active; labels may be refined after a few seconds.");
+                }
+                catch (Exception ex)
+                {
+                    AppLogger.Error("Speaker detection unavailable; continuing TinyASR without speaker labels.", ex);
+                    SpeakerStatusReceived?.Invoke(this, "Speaker detection unavailable. Run Tools/Setup-SpeakerModel.ps1. Recognition continues.");
+                }
+            }
             _shutdown.Token.ThrowIfCancellationRequested();
             Volatile.Write(ref _accepting, 1);
             ready.TrySetResult();
@@ -95,6 +115,17 @@ public sealed class TinyAsrRecognitionService : IDisposable
                     for (var i = 0; i < samples.Length; i++)
                         samples[i] = (short)(pcm[2 * i] | pcm[2 * i + 1] << 8) / 32768f;
                     var started = Stopwatch.GetTimestamp();
+                    if (diarizer != null)
+                    {
+                        try { SetStage("speaker-embedding"); diarizer.Push(samples); }
+                        catch (Exception ex)
+                        {
+                            AppLogger.Error("Speaker detection failed; continuing transcription.", ex);
+                            diarizer.Dispose(); diarizer = null;
+                            SpeakerTurnReceived?.Invoke(this, new(Interlocked.Read(ref _processedSamples) / 16000d, 0));
+                            SpeakerStatusReceived?.Invoke(this, "Speaker detection stopped; see Open logs. Transcription continues.");
+                        }
+                    }
                     SetStage(automatic != null ? "auto-push" : "asr-stream");
                     if (automatic != null) automatic.Push(samples);
                     else Publish(session!.Push(samples));
@@ -108,6 +139,15 @@ public sealed class TinyAsrRecognitionService : IDisposable
             }
             _shutdown.Token.ThrowIfCancellationRequested();
             SetStage("finalizing");
+            if (diarizer != null)
+            {
+                try { diarizer.Finish(); }
+                catch (Exception ex)
+                {
+                    AppLogger.Error("Speaker finalization failed; still finalizing the transcript.", ex);
+                    SpeakerStatusReceived?.Invoke(this, "Speaker finalization failed; see Open logs.");
+                }
+            }
             if (automatic != null) automatic.Finish();
             else Publish(session!.Finish());
         }
@@ -124,6 +164,7 @@ public sealed class TinyAsrRecognitionService : IDisposable
         }
         finally
         {
+            diarizer?.Dispose();
             Interlocked.Exchange(ref _accepting, 0);
             Volatile.Write(ref _running, 0);
             _diagnosticsTimer?.Dispose();

@@ -2,7 +2,7 @@
 
 Desktop WPF application for local live captions from a microphone or Windows system audio.
 
-The current practical target is podcast, meeting, browser, YouTube, and player audio. The project is focused on low-latency practical captions, with OpenAI realtime as the current best cloud mode and Vosk as the current local/offline mode.
+The current practical target is podcast, meeting, browser, YouTube, and player audio. The project focuses on low-latency captions, with TinyASR as the default local engine and OpenAI realtime available as a cloud mode.
 
 ## Current Situation
 
@@ -19,13 +19,14 @@ Current status:
 - `TinyASR local - EN / RU / UK` is the first-launch default, with automatic EN/RU/UK language detection, Fast mode, two CPU threads and Windows system audio. Later launches restore the user's last selected engine and settings.
 - `OpenAI cloud - fast` uses the Realtime WebSocket API and streams audio instead of sending delayed WAV chunks.
 - OpenAI realtime text works well enough for live captions, but speaker separation is still experimental.
-- Vosk local recognition remains the main offline/local workflow.
+- TinyASR supports local EN/RU/UK captions and optional speaker labels; Vosk local recognition remains available.
 - Microphone and Windows system audio are supported.
 - Russian and English Vosk models are present on the source machine.
 - Vosk speaker-vector model has been added and wired into the app.
 - Vosk model objects are kept in memory after Stop and reused on the next Start when the selected language/model path did not change.
 - The UI uses simple profiles, with detailed Vosk controls hidden under Advanced settings.
 - Speaker split currently works through:
+  - trained CAM++ voice embeddings for TinyASR, with audio timestamps and returning-speaker matching.
   - voice vectors from `vosk-model-spk-0.4`, when Vosk returns the `spk` vector.
   - experimental local voiceprint clustering for OpenAI realtime mode.
 - Pauses are no longer used to invent a different speaker because that breaks single-speaker monologues.
@@ -36,7 +37,7 @@ Current status:
 Last verified build command:
 
 ```powershell
-dotnet build C:\Projects\LiveCaptioner\LiveCaptioner.csproj -p:OutputPath=C:\Users\User\Documents\Codex\2026-06-14\c-projects-test-screenocr\work\LiveCaptionerBuild\
+dotnet build C:\Projects\LiveCaptioner\LiveCaptioner.csproj -c Release -p:RestoreFallbackFolders=
 ```
 
 Last result:
@@ -80,6 +81,7 @@ The alternate output path is useful when Visual Studio is running and locks norm
   - `Custom`
 - Always-on-top window.
 - Save transcript to `.txt`.
+- Optional local TinyASR speaker labels, returning-voice matching, colored turns and audio timestamps in the transcript.
 - Persistent diagnostic logs with automatic age/count/size cleanup and an `Open logs` button.
 
 ## Recognition Engines
@@ -98,7 +100,7 @@ Startup applies profile defaults first, then restores saved manual overrides. Se
 
 ### TinyASR local — English / Russian / Ukrainian
 
-TinyASR is an additional offline engine; Vosk, Whisper, Windows Speech and OpenAI remain available. Select `TinyASR local - EN / RU / UK` and `auto` to detect English, Russian and Ukrainian using local TinyLID. The app re-detects language at utterance boundaries and periodically during long speech, reusing the same ASR weights. It buffers the opening audio before choosing a language, then replays that audio into recognition. Explicit `en`, `ru` and `uk` modes remain available. Auto does not add speaker diarization or simultaneous translation.
+TinyASR is an additional offline engine; Vosk, Whisper, Windows Speech and OpenAI remain available. Select `TinyASR local - EN / RU / UK` and `auto` to detect English, Russian and Ukrainian using local TinyLID. The app re-detects language at utterance boundaries and periodically during long speech, reusing the same ASR weights. It buffers the opening audio before choosing a language, then replays that audio into recognition. Explicit `en`, `ru` and `uk` modes remain available. Language detection and the optional speaker labels below operate independently; text stays in the spoken language.
 
 The detected language and confidence appear in the TinyASR panel. Short/uncertain openings wait for more audio; first text therefore takes a few seconds. Very short phrases and closely related Russian/Ukrainian words can still be misidentified. See [automatic language detection, measurements and limitations](Docs/TinyASR-auto-language.md).
 
@@ -116,6 +118,19 @@ dotnet build LiveCaptioner.csproj -c Release
 Setup pins the upstream source revision, verifies all three downloaded model hashes, builds a Windows x64 DLL using a project-local Rust toolchain and expands the EN/RU/UK model, Silero VAD and TinyLID into `Models/TinyASR`. Existing installations can rerun setup to add the approximately 4 MB language model; an unchanged native DLL is not overwritten while loaded. No Python or API key is required. Rust is only a build dependency; it is not needed to run an already built application. The DLL and model files are copied into build/publish output. Downloaded sources, toolchains, models, binaries and speech fixtures are ignored by Git. See [third-party notices](THIRD_PARTY_NOTICES.md).
 
 Validated on the source i7-4510U laptop with nine real speech clips and end-to-end Windows system-audio tests in all three languages. See [measurements, limitations and reproduction commands](Docs/TinyASR-validation.md). A small validation set is not evidence of general accuracy or superiority over other engines.
+
+#### Local speaker labels
+
+`Detect speakers locally` in the TinyASR panel is enabled by default. Install the optional voice model once:
+
+```powershell
+.\Tools\Setup-SpeakerModel.ps1
+dotnet build LiveCaptioner.csproj -c Release
+```
+
+Recognition then shows colored `Speaker 1`, `Speaker 2`, etc., with start/end times measured from Start. Returning voices reuse their number within the current session. `Save transcript` includes the speaker headers and audio times. Numbers reset on the next Start; Clear removes text and retains the current voice identities. The speaker checkbox and `Voice match threshold` are saved between launches.
+
+Voice matching runs locally using a trained CAM++ model through sherpa-onnx. It uses two-second windows and confirms changes over successive windows; labels may be refined after a few seconds while captions continue appearing. `Speaker ?` indicates an unconfirmed identity. Short turns, similar voices, noise and overlapping speech remain difficult, and boundaries are approximate. Higher match thresholds create more speaker identities; lower thresholds merge more voices. This identifies anonymous voices, not people's names. If the model is missing or detection fails, transcription continues with a diagnostic message. See [implementation, setup and checks](Docs/TinyASR-speakers.md).
 
 If restore on this machine complains about an obsolete DevExpress fallback folder, run `dotnet restore -p:RestoreFallbackFolders=` once, then build normally. This overrides the stale machine setting without editing global NuGet configuration.
 

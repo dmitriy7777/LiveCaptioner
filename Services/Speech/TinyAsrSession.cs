@@ -6,7 +6,9 @@ using System.Text.Json;
 
 namespace LiveCaptioner.Services.Speech;
 
-public sealed record TinyAsrUpdate(string Kind, string Text, float Confidence = 0);
+public sealed record TinyAsrWord(string Text, double StartSeconds, double EndSeconds, bool Join = false);
+public sealed record TinyAsrUpdate(string Kind, string Text, float Confidence = 0,
+    IReadOnlyList<TinyAsrWord>? Words = null);
 
 /// <summary>Single-threaded owner of a TinyASR model and live session. Audio is 16 kHz mono float.</summary>
 public sealed class TinyAsrSession : IDisposable
@@ -109,13 +111,16 @@ public sealed class TinyAsrSession : IDisposable
                     if (item.GetProperty("p").GetSingle() > 0.5f) UtteranceEnded = true;
                     break;
                 case "commit":
-                    updates.Add(new("commit", ReadWords(item.GetProperty("words"))));
+                    var committed = ReadTimedWords(item.GetProperty("words"));
+                    updates.Add(new("commit", ReadWords(item.GetProperty("words")), Words: committed));
                     break;
                 case "partial":
                     var words = new StringBuilder();
                     AppendWords(words, item.GetProperty("open"));
                     AppendWords(words, item.GetProperty("tail"));
-                    updates.Add(new("partial", words.ToString()));
+                    var partial = ReadTimedWords(item.GetProperty("open"))
+                        .Concat(ReadTimedWords(item.GetProperty("tail"))).ToArray();
+                    updates.Add(new("partial", words.ToString(), Words: partial));
                     break;
                 case "replace":
                     // tinypar is deliberately not loaded: replacement of already saved paragraphs is not expected.
@@ -131,6 +136,11 @@ public sealed class TinyAsrSession : IDisposable
         AppendWords(text, words);
         return text.ToString();
     }
+
+    private static TinyAsrWord[] ReadTimedWords(JsonElement words) => words.EnumerateArray().Select(word =>
+        new TinyAsrWord(word.GetProperty("text").GetString() ?? "",
+            word.GetProperty("start").GetDouble(), word.GetProperty("end").GetDouble(),
+            word.TryGetProperty("join", out var join) && join.GetBoolean())).ToArray();
 
     private static void AppendWords(StringBuilder text, JsonElement words)
     {

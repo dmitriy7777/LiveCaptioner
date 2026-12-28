@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Threading;
 using LiveCaptioner;
 using LiveCaptioner.Services.Settings;
+using LiveCaptioner.Services.Speech;
 
 internal static class Program
 {
@@ -24,6 +25,9 @@ internal static class Program
             Equal("auto", Choice(first, "LanguageComboBox"), "first launch language");
             Equal("fast", Choice(first, "TinyAsrModeComboBox"), "first launch TinyASR mode");
             Equal("2", Choice(first, "TinyAsrThreadsComboBox"), "first launch CPU threads");
+            Equal(true, Control<CheckBox>(first, "TinyAsrSpeakerSplitCheckBox").IsChecked, "speaker labels enabled by default");
+            Control<CheckBox>(first, "TinyAsrSpeakerSplitCheckBox").IsChecked = false;
+            Control<Slider>(first, "TinyAsrSpeakerThresholdSlider").Value = 0.52;
             SetChoice(first, "LanguageComboBox", "uk");
             SetChoice(first, "TinyAsrModeComboBox", "balanced");
             SetChoice(first, "TinyAsrThreadsComboBox", "4");
@@ -42,6 +46,8 @@ internal static class Program
             Equal("uk", Choice(second, "LanguageComboBox"), "restored Ukrainian");
             Equal("balanced", Choice(second, "TinyAsrModeComboBox"), "restored balanced mode");
             Equal("4", Choice(second, "TinyAsrThreadsComboBox"), "restored threads");
+            Equal(false, Control<CheckBox>(second, "TinyAsrSpeakerSplitCheckBox").IsChecked, "restored speaker toggle");
+            Equal(0.52, Control<Slider>(second, "TinyAsrSpeakerThresholdSlider").Value, "restored voice threshold");
             Equal("microphone", Choice(second, "AudioSourceComboBox"), "profile does not overwrite source");
             Equal(2.25, Control<Slider>(second, "VoskSystemAudioGainSlider").Value, "restored gain");
             Equal(false, Control<CheckBox>(second, "VoskSpeakerVectorsCheckBox").IsChecked, "restored checkbox");
@@ -99,6 +105,7 @@ internal static class Program
             catch (ArgumentException) { }
             Equal(previous, File.ReadAllText(store.FilePath), "failed save preserves previous file");
             Equal(0, Directory.GetFiles(folder, "*.tmp").Length, "temporary files cleaned up");
+            VerifySpeakerCaptions(store);
             Console.WriteLine("All settings checks passed. Production user settings were not touched.");
             return 0;
         }
@@ -113,6 +120,33 @@ internal static class Program
     private static MainWindow CreateWindow(UserSettingsStore store) =>
         (MainWindow)Activator.CreateInstance(typeof(MainWindow), BindingFlags.Instance | BindingFlags.NonPublic,
             binder: null, args: [store], culture: null)!;
+
+    private static void VerifySpeakerCaptions(UserSettingsStore store)
+    {
+        var window = CreateWindow(store);
+        var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        using var service = new TinyAsrRecognitionService();
+        typeof(MainWindow).GetField("_tinyAsrRecognition", flags)!.SetValue(window, service);
+        typeof(MainWindow).GetField("_tinySpeakerSplitEnabled", flags)!.SetValue(window, true);
+        object? Call(string name, params object?[] arguments) => typeof(MainWindow).GetMethod(name, flags)!.Invoke(window, arguments);
+        Call("OnTinyAsrTextReceived", service, new TinyAsrUpdate("commit", "First second", Words:
+            [new("First", 0.2, 0.8), new("second", 3.2, 3.8)]));
+        Call("OnTinyAsrSpeakerTurn", service, new SpeakerTurn(0, 1));
+        Call("OnTinyAsrSpeakerTurn", service, new SpeakerTurn(3, 2));
+        Pump(TimeSpan.FromMilliseconds(80));
+        var exported = (string)Call("BuildTranscriptText")!;
+        Equal(true, exported.Contains("Speaker 1") && exported.Contains("Speaker 2"), "WPF speaker headers exported");
+        Equal(true, exported.Contains("00:00:00.20") && exported.Contains("00:00:03.80"), "audio timestamps exported");
+        Equal(2, Control<StackPanel>(window, "CaptionPanel").Children.Count, "WPF separate speaker rows");
+        Call("ClearButton_Click", null, new RoutedEventArgs());
+        Call("OnTinyAsrTextReceived", service, new TinyAsrUpdate("partial", "second third", Words:
+            [new("second", 3.2, 3.8), new("third", 4, 4.4)]));
+        Pump(TimeSpan.FromMilliseconds(80));
+        exported = (string)Call("BuildTranscriptText")!;
+        Equal(true, exported.Contains("Speaker 2") && exported.Contains("third") && !exported.Contains("second"),
+            "WPF clear keeps identity and excludes old partial words");
+        window.Close();
+    }
     private static T Control<T>(MainWindow window, string name) where T : class => (T)window.FindName(name);
     private static string Choice(MainWindow window, string name)
     {

@@ -323,6 +323,8 @@ public partial class MainWindow : Window
     private void ClearButton_Click(object sender, RoutedEventArgs e)
     {
         CaptionPanel.Children.Clear();
+        _tinySpeakerTranscript.ClearText();
+        _tinySpeakerRows.Clear();
         _lastCaptionText = "";
         _activeCaptionTextBlock = null;
         _activeCaptionSpeaker = "";
@@ -668,6 +670,11 @@ public partial class MainWindow : Window
     private async Task StartTinyAsrRecognitionAsync()
     {
         _tinyAsrDetectedLanguage = "";
+        _tinySpeakerSplitEnabled = TinyAsrSpeakerSplitCheckBox.IsChecked == true;
+        _tinySpeakerTranscript = new();
+        _tinySpeakerRows.Clear();
+        TinyAsrSpeakerSplitCheckBox.IsEnabled = false;
+        TinyAsrSpeakerThresholdSlider.IsEnabled = false;
         var fast = (TinyAsrModeComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() != "balanced";
         var threads = int.Parse((TinyAsrThreadsComboBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "2");
         var service = new TinyAsrRecognitionService();
@@ -675,7 +682,10 @@ public partial class MainWindow : Window
         service.TextReceived += OnTinyAsrTextReceived;
         service.ErrorReceived += OnTinyAsrErrorReceived;
         service.StatusReceived += OnTinyAsrStatusReceived;
-        await service.StartAsync(ProjectRoot, _activeLanguage, threads, fast ? 1 : 4, lowCpu: true);
+        service.SpeakerTurnReceived += OnTinyAsrSpeakerTurn;
+        service.SpeakerStatusReceived += OnTinyAsrSpeakerStatus;
+        await service.StartAsync(ProjectRoot, _activeLanguage, threads, fast ? 1 : 4, lowCpu: true,
+            speakers: _tinySpeakerSplitEnabled ? new(TinyAsrSpeakerThresholdSlider.Value) : null);
         // Closing the window during model loading must not start a new capture afterwards.
         if (_tinyAsrRecognition != service) throw new OperationCanceledException("TinyASR startup was cancelled.");
         _tinyAsrCapture = new RealtimePcmAudioCapture(AudioSourceComboBox.SelectedIndex == 1, 1.0, TinyAsrSession.SampleRate);
@@ -700,6 +710,12 @@ public partial class MainWindow : Window
                     + (update.Confidence < 0.65f ? " Short/uncertain phrase." : "");
                 StatusText.Text = $"TinyASR detected {name}.";
                 AppLogger.Info($"TinyASR detected language={update.Text}, confidence={update.Confidence:0.000}.");
+                return;
+            }
+            if (_tinySpeakerSplitEnabled && update.Words != null)
+            {
+                _tinySpeakerTranscript.Apply(update);
+                RenderTinySpeakerCaptions();
                 return;
             }
             if (update.Kind == "commit")
@@ -1045,6 +1061,9 @@ public partial class MainWindow : Window
                 : TinyAsrSession.SupportsLanguage(language)
                     ? $"Ready: {language}. One EN/RU/UK model, 16 kHz audio, fully offline."
                     : "Select auto, en, ru or uk.";
+            TinyAsrSpeakerStatusText.Text = SpeakerEmbeddingModel.IsReady(ProjectRoot)
+                ? "Speaker model ready. Voice labels and audio times are included in saved transcripts."
+                : "Speaker model is not installed: run Tools/Setup-SpeakerModel.ps1. Transcription can run without it.";
             return;
         }
         if (IsVoskEngine(engineKey))
@@ -1192,6 +1211,8 @@ public partial class MainWindow : Window
             _tinyAsrRecognition.TextReceived -= OnTinyAsrTextReceived;
             _tinyAsrRecognition.ErrorReceived -= OnTinyAsrErrorReceived;
             _tinyAsrRecognition.StatusReceived -= OnTinyAsrStatusReceived;
+            _tinyAsrRecognition.SpeakerTurnReceived -= OnTinyAsrSpeakerTurn;
+            _tinyAsrRecognition.SpeakerStatusReceived -= OnTinyAsrSpeakerStatus;
             _tinyAsrRecognition.Dispose();
             _tinyAsrRecognition = null;
         }
@@ -1239,6 +1260,8 @@ public partial class MainWindow : Window
         ProfileComboBox.IsEnabled = true;
         TinyAsrModeComboBox.IsEnabled = true;
         TinyAsrThreadsComboBox.IsEnabled = true;
+        TinyAsrSpeakerSplitCheckBox.IsEnabled = true;
+        TinyAsrSpeakerThresholdSlider.IsEnabled = true;
         AudioLevelBar.Value = 0;
         UpdateModelStatus();
         AppLogger.Info("Services stopped.");
