@@ -73,6 +73,7 @@ public sealed class RealtimePcmAudioCapture : IDisposable
         };
         _converter = new PcmMonoConverter(format, _targetSampleRate);
         _microphoneCapture.DataAvailable += OnMicrophoneDataAvailable;
+        _microphoneCapture.RecordingStopped += OnRecordingStopped;
         _microphoneCapture.StartRecording();
         AppLogger.Info($"Realtime microphone capture started: {_targetSampleRate} Hz.");
     }
@@ -82,6 +83,7 @@ public sealed class RealtimePcmAudioCapture : IDisposable
         _systemCapture = new WasapiLoopbackCapture();
         _converter = new PcmMonoConverter(_systemCapture.WaveFormat, _targetSampleRate, _systemAudioGain);
         _systemCapture.DataAvailable += OnSystemDataAvailable;
+        _systemCapture.RecordingStopped += OnRecordingStopped;
         _systemCapture.StartRecording();
         AppLogger.Info($"Realtime system audio capture started. Source format={_systemCapture.WaveFormat}, target={_targetSampleRate} Hz mono PCM16.");
     }
@@ -99,6 +101,13 @@ public sealed class RealtimePcmAudioCapture : IDisposable
         {
             PcmAvailable?.Invoke(this, pcm);
         }
+    }
+
+    private void OnRecordingStopped(object? sender, StoppedEventArgs e)
+    {
+        var source = _useSystemAudio ? "system audio" : "microphone";
+        if (e.Exception != null) AppLogger.Error($"Realtime {source} capture stopped unexpectedly.", e.Exception);
+        else AppLogger.Info($"Realtime {source} capture stopped; disposal requested={_isDisposed}.");
     }
 
     private void OnSystemDataAvailable(object? sender, WaveInEventArgs e)

@@ -2,7 +2,17 @@
 
 Use this file to quickly restore project context in another Codex/agent session.
 
-## Latest update — lower Auto caption latency (2026-12-28)
+## Latest update — stalled recognition and retained diagnostics (2026-12-29)
+
+- User reported recognition stuck in the last run and requested inspecting existing logs, then keeping bounded diagnostic history after exit. Existing `Logs/livecaptioner-20261229-004634.log` was available: TinyASR queue-overload guard fired at 00:48:12, services stopped, app closed at 00:48:32. This was a reported overload stop; the old log cannot prove its exact queue-limit trigger or a native hang.
+- Found the additional 128-packet channel cap: with 10 ms capture packets it holds only 1.28 s although the message claimed over 6 s. Replaced it with `PcmAudioQueue`, bounded by the actual 96,000 PCM16 samples (6 s at 16 kHz), without silent drops. Models, decoding and Auto language thresholds are unchanged.
+- New five-second independent TinyASR heartbeat records received/processed samples and packets, actual queued duration, input/processing/text ages, native stage/age, latest packet duration and RMS. Logs slow calls, capture termination, worker lifecycle and unhandled exceptions. No new audio/subtitle-text recording. Status reports backlog/recovery; the overload message remains in the TinyASR panel after stop.
+- `RetainedLogWriter`: session/PID/GUID names, immediate append/close, 2 MiB rotation, up to 7 days / 30 files / 20 MiB with active-segment growth reserved. Cleanup only app-named top-level log files, on startup/rotation/every 5 min of logging/exit; no cleanup process survives shutdown. Locked files are best effort. Root `Logs` with LocalAppData fallback. New `Open logs` Settings button opens the active path. File logging precedes asynchronous bounded console mirroring so console selection cannot block recognition.
+- New `Tests/DiagnosticsSmoke` verifies duration/packet accounting for 1/10/100 ms frames, genuine overflow and stop, retention/rotation/count/size/age/other-file preservation, prior-session persistence and native recovery after an injected 1.8 s worker delay with paced 10 ms packets. Details and commands: `Docs/Diagnostics.md`.
+- Verification passed on this computer: all DiagnosticsSmoke assertions including persisted heartbeat; existing manual EN/RU/UK service checks, finalization on Stop, failed-load recovery, empty session and repeated Stop. Debug and Release builds succeeded with 0 warnings/errors. No test capture or GUI remains running; tests fed ignored local speech fixtures directly. Existing incident log remains local and available after retention cleanup.
+- Preserve existing Auto/Fast/2-thread user preferences and all engines. Keep logs/models/binaries/raw test audio/generated artifacts ignored. Continue the authorized GitHub main delivery after successful verification.
+
+## Previous update — lower Auto caption latency (2026-12-28)
 
 - User requested faster subtitle appearance without noticeable quality loss. Added immediate per-update delivery from `TinyAsrAutoSession` during buffered replay; `TinyAsrRecognitionService` consumes the callback once and does not publish the returned batch a second time. Manual recognition still uses the existing batch publication path.
 - Added early language probes from 1.2 s. Before the normal 2.4 s boundary, two consecutive matching scores >=0.75 with 0.4 s of fresh audio are required. Otherwise the existing 2.4 s / 0.65 and uncertainty wait remain. Early evidence resets between utterances; no assumption that the previous language continues.

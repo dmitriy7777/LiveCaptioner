@@ -14,6 +14,7 @@ public sealed class TinyAsrAutoSession : IDisposable
     private readonly TinyLidDetector _detector;
     private readonly TinyAsrSession _recognizer;
     private readonly Action<TinyAsrUpdate>? _onUpdate;
+    private readonly Action<string>? _onStage;
     private readonly List<float> _pending = new();
     private readonly List<float> _vadWindow = new();
     private int _sinceVad;
@@ -25,11 +26,17 @@ public sealed class TinyAsrAutoSession : IDisposable
     private bool _finished;
 
     public TinyAsrAutoSession(string root, int threads = 2, int beam = 1, bool lowCpu = true,
-        Action<TinyAsrUpdate>? onUpdate = null)
+        Action<TinyAsrUpdate>? onUpdate = null, Action<string>? onStage = null)
     {
         _onUpdate = onUpdate;
+        _onStage = onStage;
+        _onStage?.Invoke("language-model-load");
         _detector = new TinyLidDetector(root, threads);
-        try { _recognizer = TinyAsrSession.LoadForAuto(root, threads, beam, lowCpu); }
+        try
+        {
+            _onStage?.Invoke("asr-model-load");
+            _recognizer = TinyAsrSession.LoadForAuto(root, threads, beam, lowCpu);
+        }
         catch { _detector.Dispose(); throw; }
     }
 
@@ -45,6 +52,7 @@ public sealed class TinyAsrAutoSession : IDisposable
             if (_vadWindow.Count > Rate) _vadWindow.RemoveRange(0, _vadWindow.Count - Rate);
             if (_active)
             {
+                _onStage?.Invoke("asr-stream");
                 Emit(updates, _recognizer.Push(block));
                 _segmentSamples += block.Length;
                 if (_recognizer.UtteranceEnded)
@@ -57,6 +65,7 @@ public sealed class TinyAsrAutoSession : IDisposable
             _sinceVad += block.Length;
             if (_sinceVad < VadInterval || _vadWindow.Count < Rate * 8 / 10) continue;
             _sinceVad = 0;
+            _onStage?.Invoke("voice-detection");
             var voiced = _detector.SpeechSampleCount(_vadWindow.ToArray()) > 0;
             _hadSpeech |= voiced;
 
@@ -84,6 +93,7 @@ public sealed class TinyAsrAutoSession : IDisposable
     private void BeginUtterance(List<TinyAsrUpdate> updates, bool force)
     {
         if (_pending.Count == 0) return;
+        _onStage?.Invoke("language-identification");
         var detected = _detector.Detect(_pending.ToArray());
         if (detected == null)
         {
@@ -111,19 +121,27 @@ public sealed class TinyAsrAutoSession : IDisposable
             _nextDetection = Math.Min(Rate * 6, _pending.Count + Rate * 16 / 10);
             return;
         }
+        _onStage?.Invoke("asr-restart");
         _recognizer.Restart(detected.Language);
         Emit(updates, [new("language", detected.Language, detected.Confidence)]);
         _segmentSamples = _pending.Count;
         // Replay EVERY buffered sample into ASR after identification. It has not been decoded previously.
         for (var offset = 0; offset < _pending.Count; offset += BlockSize)
+        {
+            _onStage?.Invoke("asr-buffer-replay");
             Emit(updates, _recognizer.Push(_pending.GetRange(offset, Math.Min(BlockSize, _pending.Count - offset)).ToArray()));
+        }
         _pending.Clear();
         _active = true;
     }
 
     private void EndUtterance(List<TinyAsrUpdate> updates, bool carrySilence)
     {
-        if (_active) Emit(updates, _recognizer.Finish());
+        if (_active)
+        {
+            _onStage?.Invoke("asr-finalize");
+            Emit(updates, _recognizer.Finish());
+        }
         _active = false;
         _hadSpeech = false;
         _segmentSamples = 0;

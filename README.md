@@ -80,9 +80,15 @@ The alternate output path is useful when Visual Studio is running and locks norm
   - `Custom`
 - Always-on-top window.
 - Save transcript to `.txt`.
-- Runtime logging to console and log file.
+- Persistent diagnostic logs with automatic age/count/size cleanup and an `Open logs` button.
 
 ## Recognition Engines
+
+### Diagnostics after a stall
+
+Click `Open logs` in Settings to open the diagnostic folder. Logs remain available after the app closes: up to 7 days, 30 files and 20 MiB total, rotating into segments of up to 2 MiB. The oldest app log files are cleaned on startup, rotation, periodically while logging and on normal exit. Cleanup resumes at the next launch if the app is closed; no background process is kept running. Locked files may temporarily prevent cleanup. Logs normally live in `Logs` under the project folder; if that is unwritable, the fallback is `%LOCALAPPDATA%\LiveCaptioner\Logs`.
+
+TinyASR writes progress every five seconds: received/processed audio, actual queue duration and packet count, last audio/text timing, current native-processing stage and signal level. Capture termination and unhandled exceptions are also logged. New progress diagnostics do not save audio or subtitle text. For investigation, keep the logs from the affected session; old logs could show the stop reason without enough detail to identify its precise trigger. See [stall investigation and regression checks](Docs/Diagnostics.md).
 
 ### Saved preferences
 

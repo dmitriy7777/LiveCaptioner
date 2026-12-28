@@ -132,6 +132,10 @@
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel>
                         <TextBlock Text="Settings" Foreground="#f4f7fb" FontSize="17" FontWeight="SemiBold"/>
+                        <Button Content="Open logs" Click="OpenLogsButton_Click"
+                                HorizontalAlignment="Left" Padding="10,5" Margin="0,8,0,0"
+                                Background="#33405f" Foreground="White" BorderThickness="0"
+                                ToolTip="Diagnostic logs remain after exit: up to 7 days, 30 files and 20 MB."/>
 
                         <TextBlock Text="Profile" Foreground="#9aa7bd" FontSize="11" Margin="0,16,0,5"/>
                         <ComboBox x:Name="ProfileComboBox" SelectedIndex="1" SelectionChanged="ProfileComboBox_SelectionChanged">

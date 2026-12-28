@@ -674,6 +674,7 @@ public partial class MainWindow : Window
         _tinyAsrRecognition = service;
         service.TextReceived += OnTinyAsrTextReceived;
         service.ErrorReceived += OnTinyAsrErrorReceived;
+        service.StatusReceived += OnTinyAsrStatusReceived;
         await service.StartAsync(ProjectRoot, _activeLanguage, threads, fast ? 1 : 4, lowCpu: true);
         // Closing the window during model loading must not start a new capture afterwards.
         if (_tinyAsrRecognition != service) throw new OperationCanceledException("TinyASR startup was cancelled.");
@@ -721,7 +722,28 @@ public partial class MainWindow : Window
             AppLogger.Warn("TinyASR: " + message);
             StopListening();
             StatusText.Text = "TinyASR: " + message;
+            TinyAsrStatusText.Text = message + " Diagnostic details are in Open logs.";
         });
+    }
+
+    private void OnTinyAsrStatusReceived(object? sender, string message)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (ReferenceEquals(sender, _tinyAsrRecognition)) StatusText.Text = message;
+        });
+    }
+
+    private void OpenLogsButton_Click(object sender, RoutedEventArgs e)
+    {
+        var directory = AppLogger.LogDirectory;
+        if (directory == null)
+        {
+            StatusText.Text = "The log folder is unavailable. Check Windows folder permissions.";
+            return;
+        }
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(directory) { UseShellExecute = true }); }
+        catch (Exception ex) { StatusText.Text = "Could not open the log folder: " + ex.Message; }
     }
 
     private void OnVoskAudioLevelChanged(object? sender, double level)
@@ -1169,6 +1191,7 @@ public partial class MainWindow : Window
         {
             _tinyAsrRecognition.TextReceived -= OnTinyAsrTextReceived;
             _tinyAsrRecognition.ErrorReceived -= OnTinyAsrErrorReceived;
+            _tinyAsrRecognition.StatusReceived -= OnTinyAsrStatusReceived;
             _tinyAsrRecognition.Dispose();
             _tinyAsrRecognition = null;
         }
