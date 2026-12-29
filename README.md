@@ -130,6 +130,8 @@ dotnet build LiveCaptioner.csproj -c Release
 
 Recognition then shows colored `Speaker 1`, `Speaker 2`, etc., with start/end times measured from Start. Returning voices reuse their number within the current session. `Save transcript` includes the speaker headers and audio times. Numbers reset on the next Start; Clear removes text and retains the current voice identities. The speaker checkbox and `Voice match threshold` are saved between launches.
 
+A continuing speaker stays in one caption block across pauses and long speech. Confirmed voice changes get an additional check against recent audio to refine the boundary and reduce words moving to the neighboring speaker.
+
 Voice matching runs locally using a trained CAM++ model through sherpa-onnx. It uses two-second windows and confirms changes over successive windows; labels may be refined after a few seconds while captions continue appearing. `Speaker ?` indicates an unconfirmed identity. Short turns, similar voices, noise and overlapping speech remain difficult, and boundaries are approximate. Higher match thresholds create more speaker identities; lower thresholds merge more voices. This identifies anonymous voices, not people's names. If the model is missing or detection fails, transcription continues with a diagnostic message. See [implementation, setup and checks](Docs/TinyASR-speakers.md).
 
 If restore on this machine complains about an obsolete DevExpress fallback folder, run `dotnet restore -p:RestoreFallbackFolders=` once, then build normally. This overrides the stale machine setting without editing global NuGet configuration.

@@ -1,6 +1,6 @@
 namespace LiveCaptioner.Services.Speech;
 
-public sealed record SpeakerTurn(double StartSeconds, int SpeakerId);
+public sealed record SpeakerTurn(double StartSeconds, int SpeakerId, double? ReplaceFromSeconds = null);
 public sealed record SpeakerDetectionOptions(double MatchThreshold = 0.40);
 
 /// <summary>Session-local anonymous clusters. A change needs two consistent voice windows.</summary>
@@ -12,7 +12,11 @@ public sealed class SpeakerClustering
     private int _candidate = -1;
     private float[]? _candidateVector;
     private double _candidateAt;
+    private double? _uncertainSince;
     public int SpeakerCount => _centroids.Count;
+    public int CurrentSpeakerId => _current;
+    public double Similarity(float[] embedding, int speakerId) => speakerId > 0 && speakerId <= _centroids.Count
+        ? Cosine(embedding, _centroids[speakerId - 1]) : -1;
 
     public SpeakerClustering(double threshold)
     {
@@ -38,7 +42,7 @@ public sealed class SpeakerClustering
         {
             if (currentScore >= _threshold + 0.05)
                 _centroids[_current - 1] = Blend(_centroids[_current - 1], vector, 0.05f);
-            var restored = _candidate >= 0 ? new SpeakerTurn(_candidateAt, _current) : null;
+            var restored = _uncertainSince.HasValue ? new SpeakerTurn(_uncertainSince.Value, _current) : null;
             ClearCandidate();
             return restored;
         }
@@ -49,7 +53,7 @@ public sealed class SpeakerClustering
                 _centroids.Add(Blend(_candidateVector, vector, 0.5f));
                 target = _centroids.Count;
             }
-            var turn = new SpeakerTurn(_candidateAt, target);
+            var turn = new SpeakerTurn(_candidateAt, target, _uncertainSince);
             _current = target;
             ClearCandidate();
             return turn;
@@ -58,10 +62,11 @@ public sealed class SpeakerClustering
         _candidate = target;
         _candidateVector = vector;
         _candidateAt = windowStart;
-        return new(windowStart, 0);
+        _uncertainSince ??= windowStart;
+        return new(_uncertainSince.Value, 0);
     }
 
-    private void ClearCandidate() { _candidate = -1; _candidateVector = null; }
+    private void ClearCandidate() { _candidate = -1; _candidateVector = null; _uncertainSince = null; }
     private static float[] Blend(float[] a, float[] b, float weight) =>
         Normalize(a.Select((x, i) => x * (1 - weight) + b[i] * weight).ToArray());
 

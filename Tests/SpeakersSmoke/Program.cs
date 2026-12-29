@@ -6,16 +6,23 @@ using NAudio.Wave;
 
 var root = Path.GetFullPath(args[0]);
 AppLogger.Initialize(root);
+if (args.Contains("--boundary-audit")) return BoundaryChecks.Run(root, args[^1]);
 var clusters = new SpeakerClustering(0.4);
 Check(clusters.Observe([1, 0, 0], 0)?.SpeakerId == 1, "First voice was not enrolled.");
 Check(clusters.Observe([1, 0, 0], 1) == null, "Same voice caused a switch.");
 Check(clusters.Observe([0, 1, 0], 2)?.SpeakerId == 0, "Unconfirmed change was not marked unknown.");
-Check(clusters.Observe([0, 1, 0], 3) == new SpeakerTurn(2, 2), "Second voice was not confirmed.");
+Check(clusters.Observe([0, 1, 0], 3) == new SpeakerTurn(2, 2, 2), "Second voice was not confirmed.");
 clusters.Observe([1, 0, 0], 4);
-Check(clusters.Observe([1, 0, 0], 5) == new SpeakerTurn(4, 1), "Returning voice got a new ID.");
+Check(clusters.Observe([1, 0, 0], 5) == new SpeakerTurn(4, 1, 4), "Returning voice got a new ID.");
 Console.WriteLine("PASS: stable enrollment, provisional unknown, confirmed change and returning speaker.");
 Check(new SpeakerClustering(0.4).Observe([1, 0, 0], 5) == new SpeakerTurn(5, 1),
     "First enrollment incorrectly labeled older, unobserved audio.");
+var uncertain = new SpeakerClustering(0.4);
+uncertain.Observe([1, 0, 0], 0);
+uncertain.Observe([0, 1, 0], 2);
+uncertain.Observe([0, 0, 1], 4);
+Check(uncertain.Observe([1, 0, 0], 5) == new SpeakerTurn(2, 1),
+    "Cancelled uncertainty left an earlier unknown interval behind.");
 
 var timeline = new SpeakerTranscript();
 TinyAsrWord[] words = [new("Hello", 0.1, 0.6), new("world.", 2.1, 2.6)];
@@ -31,6 +38,29 @@ timeline.ClearText();
 timeline.Apply(new TinyAsrUpdate("partial", "world. again", Words: [words[1], new("again", 3, 3.4)]));
 Check(timeline.Render().Single() is { SpeakerId: 2, Text: "again" }, "Clear resurrected text or lost current identity.");
 Console.WriteLine("PASS: partial/commit alignment, retrospective labels, no duplication and Clear preserves identity.");
+
+var monologue = new SpeakerTranscript();
+monologue.Apply(new SpeakerTurn(0, 1));
+monologue.Apply(new TinyAsrUpdate("commit", "same voice continues", Words:
+    [new("same", 0.2, 0.6), new("voice", 25, 25.4), new("continues", 65, 65.7)]));
+Check(monologue.Render().Single() is { SpeakerId: 1, Text: "same voice continues", EndSeconds: 65.7 },
+    "A continuing speaker was split by duration or silence.");
+monologue.Apply(new SpeakerTurn(24, 0));
+monologue.Apply(new SpeakerTurn(30, 2, 24));
+Check(monologue.Render().Count == 2 && monologue.Render()[0].Text == "same voice" &&
+    monologue.Render()[1].Text == "continues", "Later confirmation failed to restore the preceding speaker's words.");
+
+var step = Enumerable.Range(0, 16000 * 8).Select(i => i < 16000 * 4.25 ? -1f : 1f).ToArray();
+float[] Feature(float[] samples) => [samples.Count(x => x < 0), samples.Count(x => x > 0)];
+double Match(float[] vector, int id) => SpeakerClustering.Cosine(vector, id == 1 ? [1, 0] : [0, 1]);
+foreach (var coarse in new[] { 3.5, 5d })
+{
+    var refined = SpeakerBoundaryRefiner.Refine(coarse, 0, step, samples => samples, Feature, Match, 1, 2);
+    Check(Math.Abs(refined - 4.25) <= 0.26, "Acoustic boundary search did not correct an early/late change.");
+}
+Check(SpeakerBoundaryRefiner.Refine(3.5, 0, step, samples => samples, _ => [1, 0], Match, 1, 2) == 3.5,
+    "A boundary moved without evidence supporting both voices.");
+Console.WriteLine("PASS: one row per continuing voice, corrected provisional ranges and early/late boundary refinement.");
 
 var invalidRoot = Path.Combine(root, "Tests", "Artifacts", "speakers", "invalid-model");
 Directory.CreateDirectory(Path.GetDirectoryName(SpeakerEmbeddingModel.ModelPath(invalidRoot))!);
@@ -127,7 +157,8 @@ var captions = transcript.Render();
 foreach (var row in captions) Console.WriteLine($"{row.StartSeconds:0.00}-{row.EndSeconds:0.00} Speaker {row.SpeakerId}: {row.Text}");
 if (detectSpeakers)
     Check(captions.Count > 2 && captions.Any(r => r.SpeakerId == 1) && captions.Any(r => r.SpeakerId > 1), "Speaker captions missing.");
-Check(captions.Count(r => r.Text.Contains("satellite", StringComparison.OrdinalIgnoreCase)) == 2, "Repeated English phrase was lost/duplicated.");
+Check(string.Join(" ", captions.Select(r => r.Text)).Split("satellite", StringSplitOptions.None).Length - 1 == 2,
+    "Repeated English phrase was lost/duplicated.");
 if (detectSpeakers)
     Check(captions.Last(r => r.Text.Contains("satellite", StringComparison.OrdinalIgnoreCase)).SpeakerId == 1,
         "Final English phrase has the wrong returning speaker.");

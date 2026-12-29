@@ -138,9 +138,13 @@ internal static class Program
         Equal(true, exported.Contains("Speaker 1") && exported.Contains("Speaker 2"), "WPF speaker headers exported");
         Equal(true, exported.Contains("00:00:00.20") && exported.Contains("00:00:03.80"), "audio timestamps exported");
         Equal(2, Control<StackPanel>(window, "CaptionPanel").Children.Count, "WPF separate speaker rows");
+        Call("OnTinyAsrTextReceived", service, new TinyAsrUpdate("commit", "long turn", Words:
+            [new("long", 25, 25.8), new("turn", 45, 45.8)]));
+        Pump(TimeSpan.FromMilliseconds(80));
+        Equal(2, Control<StackPanel>(window, "CaptionPanel").Children.Count, "continuing speaker keeps one WPF row across pauses and 20 seconds");
         Call("ClearButton_Click", null, new RoutedEventArgs());
         Call("OnTinyAsrTextReceived", service, new TinyAsrUpdate("partial", "second third", Words:
-            [new("second", 3.2, 3.8), new("third", 4, 4.4)]));
+            [new("second", 45, 45.8), new("third", 46, 46.4)]));
         Pump(TimeSpan.FromMilliseconds(80));
         exported = (string)Call("BuildTranscriptText")!;
         Equal(true, exported.Contains("Speaker 2") && exported.Contains("third") && !exported.Contains("second"),

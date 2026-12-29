@@ -12,6 +12,7 @@ public sealed class OnlineSpeakerDiarizer : IDisposable
     private readonly SpeakerClustering _clusters;
     private readonly Action<SpeakerTurn> _onTurn;
     private readonly List<float> _window = new(Rate * 2);
+    private readonly List<float> _history = new(Rate * 8);
     private long _samples;
     private int _fresh;
     private long _lastProbe;
@@ -34,6 +35,8 @@ public sealed class OnlineSpeakerDiarizer : IDisposable
         {
             var count = Math.Min(Rate / 10, samples.Length - at);
             _window.AddRange(samples.AsSpan(at, count).ToArray());
+            _history.AddRange(samples.AsSpan(at, count).ToArray());
+            if (_history.Count > Rate * 8) _history.RemoveRange(0, _history.Count - Rate * 8);
             _samples += count;
             _fresh += count;
             if (_window.Count > Rate * 2) _window.RemoveRange(0, _window.Count - Rate * 2);
@@ -63,7 +66,24 @@ public sealed class OnlineSpeakerDiarizer : IDisposable
             return;
         }
         var embedding = _model.Extract(speech);
+        var previous = _clusters.CurrentSpeakerId;
         var turn = _clusters.Observe(embedding, Math.Max(0, (_samples - _window.Count) / (double)Rate));
+        if (turn is { SpeakerId: > 0 } && previous > 0 && previous != turn.SpeakerId)
+        {
+            try
+            {
+                var refinement = Stopwatch.StartNew();
+                var refined = SpeakerBoundaryRefiner.Refine(turn.StartSeconds,
+                    (_samples - _history.Count) / (double)Rate, _history.ToArray(),
+                    _vad.ExtractSpeech, _model.Extract, _clusters.Similarity, previous, turn.SpeakerId);
+                AppLogger.Info($"Speaker boundary refined: previous={previous}, next={turn.SpeakerId}, coarse={turn.StartSeconds:0.000}s, refined={refined:0.000}s, wall={refinement.Elapsed.TotalSeconds:0.000}s.");
+                turn = turn with { StartSeconds = refined };
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Warn("Speaker boundary refinement skipped; retaining the coarse boundary: " + ex.Message);
+            }
+        }
         _probes++;
         _computeSeconds += watch.Elapsed.TotalSeconds;
         if (turn != null)

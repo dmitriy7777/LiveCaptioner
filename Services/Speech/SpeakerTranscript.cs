@@ -28,10 +28,14 @@ public sealed class SpeakerTranscript
 
     public void Apply(SpeakerTurn turn)
     {
-        if (!double.IsFinite(turn.StartSeconds) || turn.StartSeconds < 0 || turn.SpeakerId is < 0 or > 8)
+        if (!double.IsFinite(turn.StartSeconds) || turn.StartSeconds < 0 || turn.SpeakerId is < 0 or > 8 ||
+            (turn.ReplaceFromSeconds.HasValue && (!double.IsFinite(turn.ReplaceFromSeconds.Value) || turn.ReplaceFromSeconds < 0)))
             throw new ArgumentException("Invalid speaker turn.");
         // Confirmation may revise a provisional unknown turn, never copy caption words.
-        _turns.RemoveAll(t => t.StartSeconds >= turn.StartSeconds);
+        var from = Math.Min(turn.StartSeconds, turn.ReplaceFromSeconds ?? turn.StartSeconds);
+        var previous = _turns.LastOrDefault(t => t.StartSeconds < from)?.SpeakerId ?? 0;
+        _turns.RemoveAll(t => t.StartSeconds >= from);
+        if (turn.StartSeconds > from) _turns.Add(new(from, previous));
         _turns.Add(turn);
     }
 
@@ -51,7 +55,7 @@ public sealed class SpeakerTranscript
             var midpoint = (w.StartSeconds + w.EndSeconds) / 2;
             while (turnIndex + 1 < _turns.Count && _turns[turnIndex + 1].StartSeconds <= midpoint) turnIndex++;
             var id = turnIndex >= 0 ? _turns[turnIndex].SpeakerId : 0;
-            if (text.Length > 0 && (id != speaker || w.StartSeconds - end > 2 || w.EndSeconds - start > 20))
+            if (text.Length > 0 && id != speaker)
             {
                 rows.Add(new(start, end, speaker, text.ToString(), isPartial));
                 text.Clear(); isPartial = false;
